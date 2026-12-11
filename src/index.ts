@@ -20,6 +20,41 @@ function allowsRequestedHeaders(value: string | null, allowed: string[]) {
 	return true;
 }
 
+function validateTarget(requestUrl: string, allowedHosts: readonly string[]):
+	| { ok: true; url: URL }
+	| { ok: false; status: 400 | 403; code: string; message: string } {
+	let target: URL;
+	try {
+		const values = new URL(requestUrl).searchParams.getAll("url");
+		const value = values[0] ?? "";
+		target = new URL(value);
+		if (
+			values.length !== 1 ||
+			(["https:", "http:"].includes(target.protocol) &&
+				!/^https?:\/\/[^/?#]/i.test(value)) ||
+			/[\s\\\p{Cc}]/u.test(value)
+		)
+			throw new Error("Invalid URL");
+	} catch {
+		return { ok: false, status: 400, code: "INVALID_TARGET", message: "Provide one absolute target URL." };
+	}
+	if (
+		target.protocol !== "https:" ||
+		target.port ||
+		target.username ||
+		target.password ||
+		!allowedHosts.includes(target.hostname)
+	) {
+		return {
+			ok: false,
+			status: 403,
+			code: "TARGET_NOT_ALLOWED",
+			message: "The requested destination is not allowed.",
+		};
+	}
+	return { ok: true, url: target };
+}
+
 function errorResponse(
 	method: string,
 	headers: Headers,
@@ -44,13 +79,6 @@ function upstreamResponse(
 			headers.set("Content-Range", range);
 			headers.set("Access-Control-Expose-Headers", "Content-Range");
 		}
-	}
-	const vary = hop.includes("vary") ? "" : upstream.headers.get("Vary");
-	if (vary) {
-		const names = headerList(vary);
-		if (names.includes("*")) headers.set("Vary", "*");
-		else
-			headers.set("Vary", names.includes("origin") ? vary : `${vary}, Origin`);
 	}
 
 	const type = hop.includes("content-type")
@@ -107,34 +135,9 @@ async function handleRequest(request: Request, env: Bindings): Promise<Response>
 			"The requesting origin is not allowed.",
 		);
 
-	const values = new URL(request.url).searchParams.getAll("url");
-	let target: URL;
-	try {
-		const value = values[0] ?? "";
-		target = new URL(value);
-		if (
-			values.length !== 1 ||
-			(["https:", "http:"].includes(target.protocol) &&
-				!/^https?:\/\/[^/?#]/i.test(value)) ||
-			/[\s\\\p{Cc}]/u.test(value)
-		)
-			throw new Error("Invalid URL");
-	} catch {
-		return errorResponse(request.method, headers, 400, "INVALID_TARGET", "Provide one absolute target URL.");
-	}
-	if (
-		target.protocol !== "https:" ||
-		target.port ||
-		target.username ||
-		target.password ||
-		!config.hosts.includes(target.hostname)
-	)
-		return errorResponse(
-			request.method, headers,
-			403,
-			"TARGET_NOT_ALLOWED",
-			"The requested destination is not allowed.",
-		);
+	const target = validateTarget(request.url, config.hosts);
+	if (!target.ok)
+		return errorResponse(request.method, headers, target.status, target.code, target.message);
 
 	if (preflight) {
 		const method = request.headers.get("Access-Control-Request-Method") ?? "";
@@ -176,7 +179,7 @@ async function handleRequest(request: Request, env: Bindings): Promise<Response>
 	const deadline = AbortSignal.timeout(config.timeout);
 	const signal = AbortSignal.any([request.signal, deadline]);
 	try {
-		const upstream = await fetch(target.href, {
+		const upstream = await fetch(target.url.href, {
 			method: request.method,
 			headers: outgoing,
 			body: request.body,

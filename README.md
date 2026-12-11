@@ -78,7 +78,7 @@ You need a Cloudflare account with Workers access. From your checkout:
 
 `src/config.ts` validates the bindings. The entry point in `src/index.ts` checks the origin, target and method before issuing a single `fetch`. Preflights validate the same destination plus every requested header and the requested method. Valid preflights return the allow lists and max age without contacting the upstream.
 
-Actual requests stream the body and forward only configured headers. Responses preserve the upstream status and body, including API errors. Proxyflare constructs its own response headers, merges `Origin` into upstream `Vary` (preserving `*`), and varies preflight responses by requested method and headers. Credentialed CORS is disabled.
+Actual requests stream the body and forward only configured headers. Responses preserve the upstream status and body, including API errors. Proxyflare ignores the upstream `Vary` and sends `Vary: Origin`. Preflight responses also vary by requested method and headers. Credentialed CORS is disabled.
 
 Upstream cookies, CORS policy and routing headers are discarded. For `206` and `416`, browsers can read an upstream `Content-Range` header. Proxied bodies are served as attachments. JSON and plain text retain their media type without parameters; other formats use `application/octet-stream`. Browser `fetch` can still read the body. Responses use `no-store`, `nosniff` and a sandboxed content security policy.
 

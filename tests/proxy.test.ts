@@ -188,24 +188,12 @@ describe("proxying", () => {
 		expect(response.headers.get("X-Upstream")).toBeNull();
 	});
 
-	it("preserves upstream Vary semantics", async () => {
-		stubFetch(
-			async () => new Response("ok", { headers: { Vary: "Accept-Encoding" } }),
-		);
+	it.each(["Accept-Encoding", "*"])("ignores upstream Vary: %s", async (vary) => {
+		stubFetch(async () => new Response("ok", { headers: { Vary: vary } }));
 
 		const response = await worker.fetch(proxyRequest(), baseEnv);
 
-		const vary = response.headers.get("Vary")?.toLowerCase() ?? "";
-		expect(vary).toContain("accept-encoding");
-		expect(vary).toContain("origin");
-	});
-
-	it("preserves a wildcard Vary", async () => {
-		stubFetch(async () => new Response("ok", { headers: { Vary: "*" } }));
-
-		const response = await worker.fetch(proxyRequest(), baseEnv);
-
-		expect(response.headers.get("Vary")).toBe("*");
+		expect(response.headers.get("Vary")).toBe("Origin");
 	});
 
 	it("drops upstream headers nominated by Connection", async () => {
