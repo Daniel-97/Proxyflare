@@ -1,0 +1,9 @@
+# Local development bindings. Copy this file to .dev.vars.
+# Production bindings are set in the Cloudflare dashboard, not in wrangler.jsonc.
+ALLOWED_ORIGINS=https://frontend.example.com,http://localhost:4321
+ALLOWED_HOSTS=api.example.com,api.example.org
+# Optional overrides:
+# ALLOWED_METHODS=GET,HEAD
+# ALLOWED_HEADERS=Accept,Content-Type
+# MAX_AGE=86400
+# TIMEOUT_MS=15000

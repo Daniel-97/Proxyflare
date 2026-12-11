@@ -1,0 +1,9 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "proxyflare",
+	"main": "src/index.ts",
+	// 2026-11-17 or later makes request.signal abort on client disconnect by default.
+	"compatibility_date": "2026-12-08",
+	// Preserve bindings configured in the dashboard on deploy.
+	"keep_vars": true
+}
