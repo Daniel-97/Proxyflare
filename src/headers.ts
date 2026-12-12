@@ -5,14 +5,14 @@ const transport = new Set([
 ]);
 
 const requestOnly = new Set([
-	"host", "cookie", "cookie2", "origin", "referer", "forwarded", "via",
+	"host", "origin", "referer", "forwarded", "via",
 	"expect", "max-forwards", "cdn-loop", "true-client-ip", "x-real-ip", "x-client-ip",
 	"x-original-url", "x-rewrite-url", "x-http-method", "x-http-method-override",
 	"x-method-override", "upgrade-insecure-requests", "set-cookie",
 ]);
 
 const responseOnly = new Set([
-	"set-cookie", "set-cookie2", "clear-site-data", "alt-svc", "refresh",
+	"clear-site-data", "alt-svc", "refresh",
 	// Do not install persistent upstream policies on the proxy's origin.
 	"strict-transport-security", "nel", "report-to", "reporting-endpoints",
 ]);

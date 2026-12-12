@@ -180,7 +180,7 @@ describe("proxying", () => {
 		expect(String(upstream.mock.calls[0]?.[0])).toBe(target);
 	});
 
-	it("passes application headers but strips credentials in cookies and infrastructure headers", async () => {
+	it("passes application and cookie headers but strips infrastructure headers", async () => {
 		let forwarded: Headers | undefined;
 		stubFetch(async (_input, init) => {
 			forwarded = new Headers(init?.headers);
@@ -215,7 +215,7 @@ describe("proxying", () => {
 		expect(forwarded?.get("content-type")).toBe("text/plain");
 		expect(forwarded?.has("origin")).toBe(false);
 		expect(forwarded?.get("authorization")).toBe("Bearer secret");
-		expect(forwarded?.has("cookie")).toBe(false);
+		expect(forwarded?.get("cookie")).toBe("session=secret");
 		expect(forwarded?.has("connection")).toBe(false);
 		expect(forwarded?.has("upgrade")).toBe(false);
 		expect(forwarded?.get("x-custom")).toBe("secret");
@@ -257,7 +257,7 @@ describe("proxying", () => {
 		expect(forwarded?.has("x-api-key")).toBe(false);
 	});
 
-	it("does not copy Set-Cookie or upstream CORS headers", async () => {
+	it("replaces upstream CORS headers but passes cookies and application headers", async () => {
 		stubFetch(
 			async () =>
 				new Response("ok", {
@@ -285,7 +285,8 @@ describe("proxying", () => {
 
 		expect(response.headers.get("Access-Control-Allow-Origin")).toBe(ORIGIN);
 		expect(response.headers.get("Access-Control-Allow-Credentials")).toBeNull();
-		expect(response.headers.get("Set-Cookie")).toBeNull();
+		expect(response.headers.get("Set-Cookie")).toBe("session=secret; HttpOnly");
+		expect(response.headers.get("Set-Cookie2")).toBe("id=example");
 		expect(response.headers.get("X-Upstream")).toBe("secret");
 		expect(response.headers.get("Access-Control-Expose-Headers")).toBe("*");
 		expect(response.headers.get("Cache-Control")).toBe("public, max-age=3600");
@@ -294,7 +295,7 @@ describe("proxying", () => {
 		expect(response.headers.get("Content-Disposition")).toBe('inline; filename="report.html"');
 		expect(response.headers.get("Location")).toBe("https://other.example/");
 		expect(response.headers.get("Proxyflare")).toBe("upstream");
-		for (const name of ["Set-Cookie2", "Clear-Site-Data", "Alt-Svc", "Refresh"]) {
+		for (const name of ["Clear-Site-Data", "Alt-Svc", "Refresh"]) {
 			expect(response.headers.has(name)).toBe(false);
 		}
 	});
@@ -469,7 +470,7 @@ describe("CORS preflight", () => {
 			"a reserved header",
 			{
 				"Access-Control-Request-Method": "GET",
-				"Access-Control-Request-Headers": "authorization, coOkie",
+				"Access-Control-Request-Headers": "authorization, host",
 			},
 		],
 		["no requested method", {}],
