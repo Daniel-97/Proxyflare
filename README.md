@@ -27,7 +27,7 @@ Expect `204` and `Access-Control-Allow-Origin: http://localhost:4321`. For an ac
 
 ## Calling the proxy
 
-Pass one absolute HTTPS URL in the `url` query parameter. Encode the **whole** destination so its own query parameters remain intact. Example from a browser page on an allowed origin:
+Pass the absolute HTTP or HTTPS destination in the `url` query parameter. If repeated, only the first value is used. Encode the **whole** destination so its own query parameters remain intact. Example from a browser page on an allowed origin:
 
 ```js
 const proxy = new URL("http://localhost:8787/");
@@ -54,14 +54,12 @@ Use string bindings. Lists are comma-separated; spaces around entries are ignore
 
 | Binding           | Default               | Accepted values                                                                                                                           |
 | ----------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `ALLOWED_ORIGINS` | Required              | Exact serialized HTTP(S) origins, e.g. `https://frontend.example.com,http://localhost:4321`. No trailing slash, path, wildcard or `null`. |
-| `ALLOWED_HOSTS`   | Required              | Exact DNS hostnames, e.g. `api.example.com`. No scheme, IP address, port, wildcard, or implicit subdomains. Use ASCII/Punycode.           |
+| `ALLOWED_ORIGINS` | Required              | HTTP(S) URLs, e.g. `https://frontend.example.com,http://localhost:4321`. Only their serialized origin (scheme, host and port) is retained. |
+| `ALLOWED_HOSTS`   | Required              | Exact host strings parsed by `URL`, e.g. `api.example.com`. No scheme, port, or implicit subdomains. Use ASCII/Punycode; IP literals are allowed only if explicitly listed. |
 | `ALLOWED_METHODS` | `GET,HEAD`            | Uppercase methods chosen from `GET,HEAD,POST,PUT,PATCH,DELETE`. `OPTIONS` is always local.                                                |
-| `ALLOWED_HEADERS` | `Accept,Content-Type` | Incoming request header names eligible for forwarding. Case-insensitive; reserved names invalidate configuration.                         |
-| `MAX_AGE`         | `86400`               | Preflight cache lifetime in seconds; zero disables reuse.                                                                                 |
 | `TIMEOUT_MS`      | `15000`               | Positive upstream deadline in milliseconds, including the response stream.                                                                |
 
-Both numeric settings accept decimal integers up to `2147483647`. No instance-specific bindings belong in `wrangler.jsonc`.
+The numeric timeout setting accepts integers up to `2147483647`. No instance-specific bindings belong in `wrangler.jsonc`.
 
 ## Deployment
 
@@ -76,19 +74,24 @@ You need a Cloudflare account with Workers access. From your checkout:
 
 ## Request and response behavior
 
-`src/config.ts` validates the bindings. The entry point in `src/index.ts` checks the origin, target and method before issuing a single `fetch`. Preflights validate the same destination plus every requested header and the requested method. Valid preflights return the allow lists and max age without contacting the upstream.
+`src/config.ts` validates the bindings. The entry point in `src/index.ts` checks the origin, target and method before issuing a single `fetch`. Header forwarding is always passthrough with fixed exclusions; there are no header policy bindings. When upgrading an existing deployment, review its allowed hosts before deploying: credentials and custom headers previously omitted may now be forwarded.
 
-Actual requests stream the body and forward only configured headers. Responses preserve the upstream status and body, including API errors. Proxyflare ignores the upstream `Vary` and sends `Vary: Origin`. Preflight responses also vary by requested method and headers. Credentialed CORS is disabled.
+**Requests.** Proxyflare forwards application headers, including `Authorization`, API keys, `Range`, and conditional headers such as `If-None-Match`. It removes transport and runtime framing headers, headers named by `Connection`, cookies, `Host`, `Origin`, `Referer`, and known infrastructure and forwarding fields (including `CF-*`, `X-Forwarded-*`, `Sec-*` and `Access-Control-*`). Matching is case-insensitive.
 
-Upstream cookies, CORS policy and routing headers are discarded. For `206` and `416`, browsers can read an upstream `Content-Range` header. Proxied bodies are served as attachments. JSON and plain text retain their media type without parameters; other formats use `application/octet-stream`. Browser `fetch` can still read the body. Responses use `no-store`, `nosniff` and a sandboxed content security policy.
+**Preflight.** `OPTIONS` validates the origin, destination, requested method and each requested header using the same exclusions. A valid preflight returns `204` without contacting the API, with a fixed `Access-Control-Max-Age: 86400`. `Access-Control-Allow-Headers` lists only the requested names, explicitly including `Authorization` when requested. Preflights vary by origin, requested method and requested headers. Credentialed CORS is disabled; a frontend can still send an explicit bearer token with `credentials: "omit"`.
+
+**Responses.** Proxyflare preserves upstream status, body and application headers, including cache directives, `Content-Disposition`, content security policies, and `Location` on non-redirect responses. It replaces upstream `Access-Control-*` headers with its own CORS policy, exposes permitted headers with `Access-Control-Expose-Headers: *`, and merges `Origin` into `Vary` (preserving `*`). It adds the identifier `Proxyflare: 1` only if absent. Transport/framing fields, fields named by `Connection`, cookies and browser controls that redirect the client or affect the proxy origin (such as `Refresh`, `Clear-Site-Data`, `Alt-Svc`, HSTS and persistent reporting settings) are not forwarded.
+
+Bodies stream without parsing or rebuilding them. In particular, multipart uploads and byte-range responses keep their boundaries, and a conditional `304` has no body. The original upstream stream and `Content-Encoding` stay together; Cloudflare handles wire compression and framing. Proxyflare preserves the upstream `Content-Type`, including HTML and JavaScript. Upstream headers determine whether browsers display, download or cache the content; configure private responses accordingly and use a dedicated proxy origin. Proxyflare does not implement a response cache. See Cloudflare's [compression passthrough](https://developers.cloudflare.com/workers/runtime-apis/fetch/#passthrough-behavior), [response framing](https://developers.cloudflare.com/workers/runtime-apis/response/#set-the-content-length-header), and [request body guidance](https://developers.cloudflare.com/workers/examples/read-post/).
 
 Proxy-generated errors have the shape `{"error":{"code":"…","message":"…"}}` (HEAD has no body). An authorized origin can read them. Malformed target URLs return `400`; origin, destination and preflight denials return `403`; disallowed methods return `405`. Invalid configuration returns `500`. Upstream fetch failures and redirects return `502`; a deadline exceeded before response headers arrive returns `504`. Once streaming starts, a timeout or transport failure interrupts the body; it cannot change the status already sent.
 
 ## Security boundaries
 
 - **Origin is not authentication.** Non-browser clients can forge it and use any configured method on **any path and query** of an allowed host. Only allow APIs and operations you intend to expose. Use deployment-level rate limiting when abuse or unexpected upstream costs would matter.
-- Destinations must be HTTPS on port 443, with no embedded credentials or IP literals. Redirects are rejected rather than followed. Exact hostname matching limits destinations but does not prevent every SSRF scenario: DNS changes, compromised hosts and upstream endpoints that fetch other URLs are outside this check.
-- Cookies are never forwarded. Authorization and custom credential headers are absent by default; enabling a header explicitly can send its value to **every allowed host**. Hop-by-hop headers, headers nominated by `Connection`, and platform-controlled routing headers are filtered. The networking platform may add its own transport headers.
+- Proxyflare authorizes the parsed hostname and leaves scheme and port support to the runtime. If `fetch()` rejects an unsupported scheme for an allowed host, the proxy returns `502`. Proxyflare does not reject embedded usernames or passwords or convert them into an `Authorization` header. HTTP does not encrypt headers or bodies between the Worker and the API. IP literals are reachable only when explicitly listed in `ALLOWED_HOSTS`, and redirects are never followed. Exact hostname matching does not prevent every SSRF scenario: DNS changes, compromised hosts and upstream endpoints that fetch other URLs are outside this check.
+- Header passthrough can forward sensitive application credentials. Host allowlisting **does not prevent credential leakage between allowed upstreams**: a bearer token intended for one API will be sent to another allowed API if the caller selects it. Scope credentials to their intended audience and do not attach them indiscriminately.
+- Cloudflare may independently add or modify infrastructure headers. Filtering known fields is **not a comprehensive defense against upstream-specific header spoofing**: an API must not trust an arbitrary custom header as proof of identity.
 - Use a dedicated proxy origin. The Worker emits no request logs. Target URLs are present in the outer query string: keep secrets out of URLs and review any platform or upstream logging separately.
 - This is an application-level HTTP proxy. It does not support WebSockets, tunnels or automatic redirect following.
 

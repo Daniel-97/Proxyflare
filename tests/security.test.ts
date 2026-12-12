@@ -18,15 +18,9 @@ describe("configuration", () => {
 
 	it.each([
 		["an empty allowed-hosts list", { ...baseEnv, ALLOWED_HOSTS: "" }],
-		["an IP in the host list", { ...baseEnv, ALLOWED_HOSTS: "api.example.com,127.0.0.1" }],
-		["a wildcard header name", { ...baseEnv, ALLOWED_HEADERS: "X-*" }],
 		["a wildcard origin", { ...baseEnv, ALLOWED_ORIGINS: "*" }],
 		["a non-numeric timeout", { ...baseEnv, TIMEOUT_MS: "soon" }],
 		["an unsupported method", { ...baseEnv, ALLOWED_METHODS: "GET,TRACE" }],
-		[
-			"a reserved allowed header",
-			{ ...baseEnv, ALLOWED_HEADERS: "Accept,Host" },
-		],
 	])("rejects malformed configuration: %s", async (_case, env) => {
 		const upstream = stubFetch();
 
@@ -108,23 +102,53 @@ describe("destination validation", () => {
 		expect(upstream).not.toHaveBeenCalled();
 	});
 
-	it("rejects multiple target URLs", async () => {
+	it("uses the first url parameter when repeated", async () => {
 		const upstream = stubFetch();
 		const request = new Request(
-			`https://proxy.example.com/?url=${encodeURIComponent(TARGET)}&url=${encodeURIComponent(TARGET)}`,
+			`https://proxy.example.com/?url=${encodeURIComponent(TARGET)}&url=https://other.example/`,
 			{ headers: { Origin: ORIGIN } },
 		);
 
 		const response = await worker.fetch(request, baseEnv);
 
-		expect(response.status).toBe(400);
-		expect(upstream).not.toHaveBeenCalled();
+		expect(response.status).toBe(200);
+		expect(upstream).toHaveBeenCalledTimes(1);
+		expect(upstream.mock.calls[0]?.[0]).toBe(TARGET);
 	});
 
 	it.each([
-		["a non-HTTPS URL", "http://api.example.com/data"],
-		["a non-standard port", "https://api.example.com:8443/data"],
-		["embedded credentials", "https://user:password@api.example.com/data"],
+		"http://api.example.com/data",
+		"https://api.example.com:8443/data",
+		"http://user:password@api.example.com:8080/data",
+	])("passes the permitted URL to fetch: %s", async (target) => {
+		const upstream = stubFetch();
+		const response = await worker.fetch(proxyRequest(target), baseEnv);
+		expect(response.status).toBe(200);
+		expect(upstream.mock.calls[0]?.[0]).toBe(target);
+	});
+
+	it("passes an explicitly configured IP literal to fetch", async () => {
+		const target = "http://127.0.0.1:8080/data";
+		const upstream = stubFetch();
+		const response = await worker.fetch(proxyRequest(target), {
+			...baseEnv,
+			ALLOWED_HOSTS: "127.0.0.1",
+		});
+		expect(response.status).toBe(200);
+		expect(upstream.mock.calls[0]?.[0]).toBe(target);
+	});
+
+	it("leaves scheme support to fetch for an allowed hostname", async () => {
+		const target = "ftp://api.example.com/data";
+		const upstream = stubFetch(async () => { throw new TypeError("Unsupported scheme"); });
+		const response = await worker.fetch(proxyRequest(target), baseEnv);
+		expect(upstream.mock.calls[0]?.[0]).toBe(target);
+		expect(response.status).toBe(502);
+	});
+
+	it.each([
+		["a URL without a hostname", "data:text/plain,ok"],
+		["an unlisted host with user info", "http://api.example.com@other.example:8080/data"],
 		["an IPv4 literal", "https://127.0.0.1/data"],
 		["an IPv6 literal", "https://[::1]/data"],
 		["an unlisted hostname", "https://other.example.com/data"],
@@ -270,7 +294,7 @@ describe("upstream failures", () => {
 });
 
 describe("errors", () => {
-	it("adds CORS and hardening headers to proxy errors for authorized origins", async () => {
+	it("returns uncached proxy errors with CORS for authorized origins", async () => {
 		const upstream = stubFetch();
 		const response = await worker.fetch(proxyRequest("not-a-url"), baseEnv);
 
@@ -278,10 +302,8 @@ describe("errors", () => {
 		expect(upstream).not.toHaveBeenCalled();
 		expect(response.headers.get("Access-Control-Allow-Origin")).toBe(ORIGIN);
 		expect(response.headers.get("Vary")?.toLowerCase()).toContain("origin");
-		expect(response.headers.get("Content-Security-Policy")).toContain(
-			"sandbox",
-		);
-		expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+		expect(response.headers.get("Cache-Control")).toBe("no-store");
+		expect(response.headers.get("Proxyflare")).toBe("1");
 		const body = (await response.json()) as { error?: unknown };
 		expect(body.error).toBeTruthy();
 	});
