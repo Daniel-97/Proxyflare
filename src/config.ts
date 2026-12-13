@@ -44,7 +44,7 @@ function integer(value: string, min: number) {
 
 export function configuration({
 	ALLOWED_HOSTS,
-	ALLOWED_METHODS = "GET,HEAD",
+	ALLOWED_METHODS = "GET,HEAD,POST",
 	TIMEOUT_MS = "30000",
 }: Bindings) {
 	const hosts = allowlist(ALLOWED_HOSTS?.toLowerCase());

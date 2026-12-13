@@ -56,7 +56,7 @@ Use string bindings. Lists are comma-separated; spaces around entries are ignore
 | ----------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `ALLOWED_ORIGINS` | Empty list            | HTTP(S) URLs, e.g. `https://frontend.example.com,http://localhost:4321`. Only their serialized origin (scheme, host and port) is retained. |
 | `ALLOWED_HOSTS`   | Empty list            | Exact host strings parsed by `URL`, e.g. `api.example.com`. No scheme, port, or implicit subdomains. Use ASCII/Punycode; IP literals are allowed only if explicitly listed. |
-| `ALLOWED_METHODS` | `GET,HEAD`            | Uppercase methods chosen from `GET,HEAD,POST,PUT,PATCH,DELETE`. `OPTIONS` is always local.                                                |
+| `ALLOWED_METHODS` | `GET,HEAD,POST`       | Uppercase methods chosen from `GET,HEAD,POST,PUT,PATCH,DELETE`. `OPTIONS` is always local.                                                |
 | `TIMEOUT_MS`      | `30000`               | Positive upstream deadline in milliseconds, including the response stream.                                                                |
 | `PROXYFLARE_KEY`  | Disabled              | Optional secret for local testing. Requests with a matching `X-Proxyflare-Key` bypass the origin and destination allowlists. |
 

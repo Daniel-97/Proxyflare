@@ -26,7 +26,7 @@ jobs:
           PROXYFLARE_KEY: ${{ secrets.PROXYFLARE_KEY }}
           ALLOWED_ORIGINS: ${{ secrets.ALLOWED_ORIGINS }}
           ALLOWED_HOSTS: ${{ secrets.ALLOWED_HOSTS }}
-          ALLOWED_METHODS: ${{ secrets.ALLOWED_METHODS || 'GET,HEAD' }}
+          ALLOWED_METHODS: ${{ secrets.ALLOWED_METHODS || 'GET,HEAD,POST' }}
           TIMEOUT_MS: ${{ secrets.TIMEOUT_MS || '30000' }}
         run: |
           bindings=$(mktemp "$RUNNER_TEMP/proxyflare.XXXXXX.json")

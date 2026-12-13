@@ -186,7 +186,7 @@ describe("method validation", () => {
 				headers: { "Content-Type": "text/plain" },
 				body: "payload",
 			}),
-			baseEnv,
+			{ ...baseEnv, ALLOWED_METHODS: "GET,HEAD" },
 		);
 
 		expect(response.status).toBe(405);
