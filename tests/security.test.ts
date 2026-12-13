@@ -7,17 +7,18 @@ afterEach(() => {
 });
 
 describe("configuration", () => {
-	it("fails closed when the required configuration is missing", async () => {
-		const upstream = stubFetch();
-
-		const response = await worker.fetch(proxyRequest(), {});
-
-		expect(response.status).toBe(500);
-		expect(upstream).not.toHaveBeenCalled();
-	});
+	it.each([{}, { ...baseEnv, ALLOWED_HOSTS: "" }, { ...baseEnv, ALLOWED_ORIGINS: " " }])(
+		"returns forbidden without a key when an allowlist is missing or blank",
+		async (env) => {
+			const upstream = stubFetch();
+			const response = await worker.fetch(proxyRequest(), env);
+			expect(response.status).toBe(403);
+			expect(upstream).not.toHaveBeenCalled();
+		},
+	);
 
 	it.each([
-		["an empty allowed-hosts list", { ...baseEnv, ALLOWED_HOSTS: "" }],
+		["an empty hostname entry", { ...baseEnv, ALLOWED_HOSTS: "api.example.com," }],
 		["a wildcard origin", { ...baseEnv, ALLOWED_ORIGINS: "*" }],
 		["a non-numeric timeout", { ...baseEnv, TIMEOUT_MS: "soon" }],
 		["an unsupported method", { ...baseEnv, ALLOWED_METHODS: "GET,TRACE" }],

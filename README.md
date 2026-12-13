@@ -54,8 +54,8 @@ Use string bindings. Lists are comma-separated; spaces around entries are ignore
 
 | Binding           | Default               | Accepted values                                                                                                                           |
 | ----------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `ALLOWED_ORIGINS` | Required              | HTTP(S) URLs, e.g. `https://frontend.example.com,http://localhost:4321`. Only their serialized origin (scheme, host and port) is retained. |
-| `ALLOWED_HOSTS`   | Required              | Exact host strings parsed by `URL`, e.g. `api.example.com`. No scheme, port, or implicit subdomains. Use ASCII/Punycode; IP literals are allowed only if explicitly listed. |
+| `ALLOWED_ORIGINS` | Empty list            | HTTP(S) URLs, e.g. `https://frontend.example.com,http://localhost:4321`. Only their serialized origin (scheme, host and port) is retained. |
+| `ALLOWED_HOSTS`   | Empty list            | Exact host strings parsed by `URL`, e.g. `api.example.com`. No scheme, port, or implicit subdomains. Use ASCII/Punycode; IP literals are allowed only if explicitly listed. |
 | `ALLOWED_METHODS` | `GET,HEAD`            | Uppercase methods chosen from `GET,HEAD,POST,PUT,PATCH,DELETE`. `OPTIONS` is always local.                                                |
 | `TIMEOUT_MS`      | `15000`               | Positive upstream deadline in milliseconds, including the response stream.                                                                |
 | `PROXYFLARE_KEY`  | Disabled              | Optional secret for local testing. Requests with a matching `X-Proxyflare-Key` bypass the origin and destination allowlists. |
@@ -64,7 +64,7 @@ The numeric timeout setting accepts integers up to `2147483647`. No instance-spe
 
 ### Test from localhost without allowlisting it
 
-Generate a random secret (for example with `openssl rand -hex 32`). For local Wrangler, set `PROXYFLARE_KEY` in your private `.dev.vars`; for a deployed Worker, set it as a **secret** in the dashboard. Keep both normal allowlists configured. From a shell with the same secret in `PROXYFLARE_KEY`:
+Generate a random secret (for example with `openssl rand -hex 32`). For local Wrangler, set `PROXYFLARE_KEY` in your private `.dev.vars`; for a deployed Worker, set it as a **secret** in the dashboard. For key-only access, leave both allowlists unset. From a shell with the same secret in `PROXYFLARE_KEY`:
 
 ```sh
 curl -G 'https://proxyflare.example.com/' \
@@ -81,7 +81,7 @@ The browser sends only the header **name** on preflight. Proxyflare answers loca
 You need a Cloudflare account with Workers access. From your checkout:
 
 1. Authenticate with `npx wrangler login`. Check the Worker name in `wrangler.jsonc` before deploying to an account with existing Workers.
-2. Run `npm run deploy`. A fresh deployment returns `500` until the required bindings are valid.
+2. Run `npm run deploy`. A fresh deployment returns `403` for proxy requests until you configure both allowlists or supply a matching configured key.
 3. In **Workers & Pages → your Worker → Settings → Variables and Secrets**, add the bindings above as text (or secret bindings for sensitive values) and deploy the configuration change. `.dev.vars` is local only.
 4. Point your frontend at the deployed HTTPS Worker URL and run the preflight example against it using your configured origin and target.
 

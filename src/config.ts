@@ -16,9 +16,13 @@ function list(value: string) {
 	return items;
 }
 
+function allowlist(value?: string) {
+	return value === undefined || value.trim() === "" ? [] : list(value);
+}
+
 export function allowedOrigins(env: Bindings) {
 	const origins: string[] = [];
-	for (const origin of list(env.ALLOWED_ORIGINS ?? "")) {
+	for (const origin of allowlist(env.ALLOWED_ORIGINS)) {
 		const parsed = new URL(origin);
 		if (!["https:", "http:"].includes(parsed.protocol)) throw new Error("Invalid origin");
 		origins.push(parsed.origin);
@@ -43,7 +47,7 @@ export function configuration({
 	ALLOWED_METHODS = "GET,HEAD",
 	TIMEOUT_MS = "30000",
 }: Bindings) {
-	const hosts = list((ALLOWED_HOSTS ?? "").toLowerCase());
+	const hosts = allowlist(ALLOWED_HOSTS?.toLowerCase());
 	for (const host of hosts) {
 		if (new URL(`https://${host}`).hostname !== host) throw new Error("Invalid hostname");
 	}

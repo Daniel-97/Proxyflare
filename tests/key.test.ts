@@ -4,7 +4,7 @@ import { baseEnv, ORIGIN, proxyRequest, stubFetch, TARGET } from "./helpers";
 
 const local = "http://localhost:4321";
 const target = "https://unlisted.example/products";
-const env = { ...baseEnv, PROXYFLARE_KEY: "unit-test-secret" };
+const env = { PROXYFLARE_KEY: "unit-test-secret" };
 
 afterEach(() => vi.unstubAllGlobals());
 
