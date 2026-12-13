@@ -5,3 +5,5 @@ ALLOWED_HOSTS=api.example.com,api.example.org
 # Optional overrides:
 # ALLOWED_METHODS=GET,HEAD
 # TIMEOUT_MS=15000
+# Optional: set a private random secret in .dev.vars to enable X-Proxyflare-Key.
+# PROXYFLARE_KEY=

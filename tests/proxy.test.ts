@@ -9,10 +9,13 @@ afterEach(() => {
 describe("proxying", () => {
 	it("streams multipart uploads with the original boundary", async () => {
 		const type = 'multipart/form-data; boundary="test,boundary"';
-		const body = '--test,boundary\r\nContent-Disposition: form-data; name="key"\r\n\r\nvalue\r\n--test,boundary--\r\n';
+		const body =
+			'--test,boundary\r\nContent-Disposition: form-data; name="key"\r\n\r\nvalue\r\n--test,boundary--\r\n';
 		const upstream = stubFetch();
 		const request = proxyRequest(TARGET, {
-			method: "POST", headers: { "Content-Type": type }, body,
+			method: "POST",
+			headers: { "Content-Type": type },
+			body,
 		});
 		await worker.fetch(request, { ...baseEnv, ALLOWED_METHODS: "POST" });
 		const init = upstream.mock.calls[0]?.[1];
@@ -22,13 +25,22 @@ describe("proxying", () => {
 	});
 
 	it("passes conditional headers and preserves a bodyless 304", async () => {
-		const upstream = stubFetch(async () => new Response(null, {
-			status: 304, headers: { ETag: '"v1"', "Last-Modified": "Mon, 01 Jan 2024 00:00:00 GMT" },
-		}));
-		const response = await worker.fetch(proxyRequest(TARGET, {
-			headers: { "If-None-Match": '"v1"' },
-		}), baseEnv);
-		expect(new Headers(upstream.mock.calls[0]?.[1]?.headers).get("If-None-Match")).toBe('"v1"');
+		const upstream = stubFetch(
+			async () =>
+				new Response(null, {
+					status: 304,
+					headers: { ETag: '"v1"', "Last-Modified": "Mon, 01 Jan 2024 00:00:00 GMT" },
+				}),
+		);
+		const response = await worker.fetch(
+			proxyRequest(TARGET, {
+				headers: { "If-None-Match": '"v1"' },
+			}),
+			baseEnv,
+		);
+		expect(new Headers(upstream.mock.calls[0]?.[1]?.headers).get("If-None-Match")).toBe(
+			'"v1"',
+		);
 		expect(response.status).toBe(304);
 		expect(response.body).toBeNull();
 		expect(response.headers.has("Content-Type")).toBe(false);
@@ -38,30 +50,52 @@ describe("proxying", () => {
 
 	it("passes multi-range requests and the matching multipart representation", async () => {
 		const type = 'multipart/byteranges; boundary="test,boundary"';
-		const part = "--test,boundary\r\nContent-Range: bytes 0-1/10\r\n\r\nab\r\n"
-			+ "--test,boundary\r\nContent-Range: bytes 8-9/10\r\n\r\nij\r\n--test,boundary--\r\n";
-		const upstream = stubFetch(async () => new Response(part, { status: 206, headers: { "Content-Type": type } }));
-		const response = await worker.fetch(proxyRequest(TARGET, {
-			headers: { Range: "bytes=0-1,8-9", "If-Range": '"v1"' },
-		}), baseEnv);
+		const part =
+			"--test,boundary\r\nContent-Range: bytes 0-1/10\r\n\r\nab\r\n" +
+			"--test,boundary\r\nContent-Range: bytes 8-9/10\r\n\r\nij\r\n--test,boundary--\r\n";
+		const upstream = stubFetch(
+			async () => new Response(part, { status: 206, headers: { "Content-Type": type } }),
+		);
+		const response = await worker.fetch(
+			proxyRequest(TARGET, {
+				headers: { Range: "bytes=0-1,8-9", "If-Range": '"v1"' },
+			}),
+			baseEnv,
+		);
 		const outgoing = new Headers(upstream.mock.calls[0]?.[1]?.headers);
 		expect(outgoing.get("Range")).toBe("bytes=0-1,8-9");
 		expect(outgoing.get("If-Range")).toBe('"v1"');
 		expect(response.status).toBe(206);
 		expect(response.headers.get("Content-Type")).toBe(type);
-		expect(new Uint8Array(await response.arrayBuffer())).toEqual(new TextEncoder().encode(part));
+		expect(new Uint8Array(await response.arrayBuffer())).toEqual(
+			new TextEncoder().encode(part),
+		);
 	});
 
 	it("keeps Content-Encoding paired with the unread upstream stream", async () => {
-		const stream = new Response("payload").body!.pipeThrough(new CompressionStream("gzip"));
-		const upstream = stubFetch(async () => new Response(stream, {
-			headers: { "Content-Encoding": "gzip", Vary: "Accept-Encoding" },
-		}));
-		const response = await worker.fetch(proxyRequest(TARGET, { headers: { "Accept-Encoding": "gzip" } }), baseEnv);
-		expect(new Headers(upstream.mock.calls[0]?.[1]?.headers).get("Accept-Encoding")).toBe("gzip");
+		const stream = new Response("payload").body!.pipeThrough(
+			new CompressionStream("gzip"),
+		);
+		const upstream = stubFetch(
+			async () =>
+				new Response(stream, {
+					headers: { "Content-Encoding": "gzip", Vary: "Accept-Encoding" },
+				}),
+		);
+		const response = await worker.fetch(
+			proxyRequest(TARGET, { headers: { "Accept-Encoding": "gzip" } }),
+			baseEnv,
+		);
+		expect(new Headers(upstream.mock.calls[0]?.[1]?.headers).get("Accept-Encoding")).toBe(
+			"gzip",
+		);
 		expect(response.headers.get("Content-Encoding")).toBe("gzip");
 		expect(response.headers.get("Vary")).toBe("Accept-Encoding, Origin");
-		expect(await new Response(response.body!.pipeThrough(new DecompressionStream("gzip"))).text()).toBe("payload");
+		expect(
+			await new Response(
+				response.body!.pipeThrough(new DecompressionStream("gzip")),
+			).text(),
+		).toBe("payload");
 	});
 	it("keeps the byte range associated with a partial response", async () => {
 		stubFetch(
@@ -74,17 +108,22 @@ describe("proxying", () => {
 		const response = await worker.fetch(proxyRequest(), baseEnv);
 		expect(response.status).toBe(206);
 		expect(response.headers.get("Content-Range")).toBe("bytes 0-2/10");
-		expect(response.headers.get("Access-Control-Expose-Headers")).toBe(
-			"*",
-		);
+		expect(response.headers.get("Access-Control-Expose-Headers")).toBe("*");
 	});
 	it("preserves the size hint on a failed range request", async () => {
-		stubFetch(async () => new Response(null, {
-			status: 416, headers: { "Content-Range": "bytes */10" },
-		}));
-		const response = await worker.fetch(proxyRequest(TARGET, {
-			headers: { Range: "bytes=900-" },
-		}), baseEnv);
+		stubFetch(
+			async () =>
+				new Response(null, {
+					status: 416,
+					headers: { "Content-Range": "bytes */10" },
+				}),
+		);
+		const response = await worker.fetch(
+			proxyRequest(TARGET, {
+				headers: { Range: "bytes=900-" },
+			}),
+			baseEnv,
+		);
 		expect(response.status).toBe(416);
 		expect(response.headers.get("Content-Range")).toBe("bytes */10");
 	});
@@ -219,8 +258,17 @@ describe("proxying", () => {
 		expect(forwarded?.has("connection")).toBe(false);
 		expect(forwarded?.has("upgrade")).toBe(false);
 		expect(forwarded?.get("x-custom")).toBe("secret");
-		for (const name of ["CF-Connecting-IP", "X-Forwarded-For", "Sec-Fetch-Site",
-			"Access-Control-Request-Method", "Referer", "Forwarded", "Host", "Content-Length", "Proxy-Authorization"]) {
+		for (const name of [
+			"CF-Connecting-IP",
+			"X-Forwarded-For",
+			"Sec-Fetch-Site",
+			"Access-Control-Request-Method",
+			"Referer",
+			"Forwarded",
+			"Host",
+			"Content-Length",
+			"Proxy-Authorization",
+		]) {
 			expect(forwarded?.has(name)).toBe(false);
 		}
 	});
@@ -292,7 +340,9 @@ describe("proxying", () => {
 		expect(response.headers.get("Cache-Control")).toBe("public, max-age=3600");
 		expect(response.headers.get("CDN-Cache-Control")).toBe("public");
 		expect(response.headers.get("Content-Security-Policy")).toBe("default-src *");
-		expect(response.headers.get("Content-Disposition")).toBe('inline; filename="report.html"');
+		expect(response.headers.get("Content-Disposition")).toBe(
+			'inline; filename="report.html"',
+		);
 		expect(response.headers.get("Location")).toBe("https://other.example/");
 		expect(response.headers.get("Proxyflare")).toBe("upstream");
 		for (const name of ["Clear-Site-Data", "Alt-Svc", "Refresh"]) {
@@ -311,7 +361,11 @@ describe("proxying", () => {
 		expect(response.headers.get("X-Repeated")).toBe("one, two");
 	});
 
-	it.each([["Accept-Encoding", "Accept-Encoding, Origin"], ["*", "*"], ["ORIGIN, Accept", "ORIGIN, Accept"]])("merges upstream Vary: %s", async (vary, expected) => {
+	it.each([
+		["Accept-Encoding", "Accept-Encoding, Origin"],
+		["*", "*"],
+		["ORIGIN, Accept", "ORIGIN, Accept"],
+	])("merges upstream Vary: %s", async (vary, expected) => {
 		stubFetch(async () => new Response("ok", { headers: { Vary: vary } }));
 
 		const response = await worker.fetch(proxyRequest(), baseEnv);
@@ -338,7 +392,12 @@ describe("proxying", () => {
 
 		expect(response.headers.has("Content-Type")).toBe(false);
 		expect(response.headers.get("Vary")).toBe("Origin");
-		for (const name of ["X-Private", "Connection", "Transfer-Encoding", "Content-Length"]) {
+		for (const name of [
+			"X-Private",
+			"Connection",
+			"Transfer-Encoding",
+			"Content-Length",
+		]) {
 			expect(response.headers.has(name)).toBe(false);
 		}
 	});
@@ -372,8 +431,14 @@ describe("proxying", () => {
 		const response = await worker.fetch(proxyRequest(), baseEnv);
 
 		expect(response.headers.get("Proxyflare")).toBe("1");
-		for (const name of ["Cache-Control", "Content-Disposition", "Content-Security-Policy",
-			"X-Content-Type-Options", "Referrer-Policy", "Cross-Origin-Resource-Policy"]) {
+		for (const name of [
+			"Cache-Control",
+			"Content-Disposition",
+			"Content-Security-Policy",
+			"X-Content-Type-Options",
+			"Referrer-Policy",
+			"Cross-Origin-Resource-Policy",
+		]) {
 			expect(response.headers.has(name)).toBe(false);
 		}
 	});
@@ -404,37 +469,40 @@ describe("proxying", () => {
 describe("CORS preflight", () => {
 	it("does not grant extra headers when none were requested", async () => {
 		const upstream = stubFetch();
-		const response = await worker.fetch(proxyRequest(TARGET, {
-			method: "OPTIONS", headers: { "Access-Control-Request-Method": "GET" },
-		}), baseEnv);
+		const response = await worker.fetch(
+			proxyRequest(TARGET, {
+				method: "OPTIONS",
+				headers: { "Access-Control-Request-Method": "GET" },
+			}),
+			baseEnv,
+		);
 		expect(response.status).toBe(204);
 		expect(response.headers.has("Access-Control-Allow-Headers")).toBe(false);
-		expect(response.headers.get("Vary")).toBe("Origin, Access-Control-Request-Method, Access-Control-Request-Headers");
+		expect(response.headers.get("Vary")).toBe(
+			"Origin, Access-Control-Request-Method, Access-Control-Request-Headers",
+		);
 		expect(upstream).not.toHaveBeenCalled();
 	});
 	it.each([
 		["https://unlisted.example/data", ORIGIN],
 		[TARGET, "https://unlisted.example"],
-	])(
-		"checks both the preflight target %s and origin %s",
-		async (target, origin) => {
-			const upstream = stubFetch();
-			const request = proxyRequest(
-				target,
-				{
-					method: "OPTIONS",
-					headers: { "Access-Control-Request-Method": "GET" },
-				},
-				origin,
-			);
-			const response = await worker.fetch(request, baseEnv);
-			expect(response.status).toBe(403);
-			expect(response.headers.get("Access-Control-Allow-Origin")).toBe(
-				origin === ORIGIN ? ORIGIN : null,
-			);
-			expect(upstream).not.toHaveBeenCalled();
-		},
-	);
+	])("checks both the preflight target %s and origin %s", async (target, origin) => {
+		const upstream = stubFetch();
+		const request = proxyRequest(
+			target,
+			{
+				method: "OPTIONS",
+				headers: { "Access-Control-Request-Method": "GET" },
+			},
+			origin,
+		);
+		const response = await worker.fetch(request, baseEnv);
+		expect(response.status).toBe(403);
+		expect(response.headers.get("Access-Control-Allow-Origin")).toBe(
+			origin === ORIGIN ? ORIGIN : null,
+		);
+		expect(upstream).not.toHaveBeenCalled();
+	});
 	it("answers a valid preflight locally", async () => {
 		const upstream = stubFetch();
 
@@ -452,20 +520,15 @@ describe("CORS preflight", () => {
 		expect(response.status).toBe(204);
 		expect(upstream).not.toHaveBeenCalled();
 		expect(response.headers.get("Access-Control-Allow-Origin")).toBe(ORIGIN);
-		expect(response.headers.get("Access-Control-Allow-Methods")).toContain(
-			"POST",
+		expect(response.headers.get("Access-Control-Allow-Methods")).toContain("POST");
+		expect(response.headers.get("Access-Control-Allow-Headers")?.toLowerCase()).toBe(
+			"content-type, authorization, x-api-key",
 		);
-		expect(
-			response.headers.get("Access-Control-Allow-Headers")?.toLowerCase(),
-		).toBe("content-type, authorization, x-api-key");
 		expect(response.headers.get("Access-Control-Max-Age")).toBe("86400");
 	});
 
 	it.each([
-		[
-			"an unsupported requested method",
-			{ "Access-Control-Request-Method": "DELETE" },
-		],
+		["an unsupported requested method", { "Access-Control-Request-Method": "DELETE" }],
 		[
 			"a reserved header",
 			{
@@ -474,10 +537,32 @@ describe("CORS preflight", () => {
 			},
 		],
 		["no requested method", {}],
-		["a nominated field", { Connection: "X-App", "Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "x-app" }],
-		["an invalid field name", { "Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "x app" }],
-		["a wildcard", { "Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "*" }],
-		["an infrastructure field", { "Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "cf-ray" }],
+		[
+			"a nominated field",
+			{
+				Connection: "X-App",
+				"Access-Control-Request-Method": "GET",
+				"Access-Control-Request-Headers": "x-app",
+			},
+		],
+		[
+			"an invalid field name",
+			{
+				"Access-Control-Request-Method": "GET",
+				"Access-Control-Request-Headers": "x app",
+			},
+		],
+		[
+			"a wildcard",
+			{ "Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "*" },
+		],
+		[
+			"an infrastructure field",
+			{
+				"Access-Control-Request-Method": "GET",
+				"Access-Control-Request-Headers": "cf-ray",
+			},
+		],
 	])("rejects a preflight with %s", async (_case, headers) => {
 		const upstream = stubFetch();
 

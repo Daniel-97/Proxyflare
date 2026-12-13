@@ -1,4 +1,5 @@
 export interface Bindings {
+	PROXYFLARE_KEY?: string;
 	ALLOWED_ORIGINS?: string;
 	ALLOWED_HOSTS?: string;
 	ALLOWED_METHODS?: string;
@@ -44,8 +45,7 @@ export function configuration({
 }: Bindings) {
 	const hosts = list((ALLOWED_HOSTS ?? "").toLowerCase());
 	for (const host of hosts) {
-		if (new URL(`https://${host}`).hostname !== host)
-			throw new Error("Invalid hostname");
+		if (new URL(`https://${host}`).hostname !== host) throw new Error("Invalid hostname");
 	}
 	const methods = list(ALLOWED_METHODS);
 	for (const method of methods) {

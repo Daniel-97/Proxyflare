@@ -58,8 +58,23 @@ Use string bindings. Lists are comma-separated; spaces around entries are ignore
 | `ALLOWED_HOSTS`   | Required              | Exact host strings parsed by `URL`, e.g. `api.example.com`. No scheme, port, or implicit subdomains. Use ASCII/Punycode; IP literals are allowed only if explicitly listed. |
 | `ALLOWED_METHODS` | `GET,HEAD`            | Uppercase methods chosen from `GET,HEAD,POST,PUT,PATCH,DELETE`. `OPTIONS` is always local.                                                |
 | `TIMEOUT_MS`      | `15000`               | Positive upstream deadline in milliseconds, including the response stream.                                                                |
+| `PROXYFLARE_KEY`  | Disabled              | Optional secret for local testing. Requests with a matching `X-Proxyflare-Key` bypass the origin and destination allowlists. |
 
 The numeric timeout setting accepts integers up to `2147483647`. No instance-specific bindings belong in `wrangler.jsonc`.
+
+### Test from localhost without allowlisting it
+
+Generate a random secret (for example with `openssl rand -hex 32`). For local Wrangler, set `PROXYFLARE_KEY` in your private `.dev.vars`; for a deployed Worker, set it as a **secret** in the dashboard. Keep both normal allowlists configured. From a shell with the same secret in `PROXYFLARE_KEY`:
+
+```sh
+curl -G 'https://proxyflare.example.com/' \
+  --data-urlencode 'url=https://another-api.example.org/products' \
+  -H "X-Proxyflare-Key: $PROXYFLARE_KEY"
+```
+
+In a local browser client, send the same header with `fetch`; do not embed the key in a published frontend or put it in a URL. Anyone with the key can reach arbitrary HTTP(S) destinations through the Worker. A matching key also works without `Origin`, as in the curl example. A supplied but incorrect key returns `403`, even for normally allowed requests. Without the header, the normal rules apply.
+
+The browser sends only the header **name** on preflight. Proxyflare answers locally, then checks the key value on the actual request. It strips the key before forwarding, disables caching for keyed responses, and still enforces the configured methods, timeout and redirect rules. Remove the secret to disable this feature.
 
 ## Deployment
 

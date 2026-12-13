@@ -47,10 +47,7 @@ describe("origin validation", () => {
 	it("rejects a request without an Origin header", async () => {
 		const upstream = stubFetch();
 
-		const response = await worker.fetch(
-			proxyRequest(TARGET, {}, null),
-			baseEnv,
-		);
+		const response = await worker.fetch(proxyRequest(TARGET, {}, null), baseEnv);
 
 		expect(response.status).toBe(403);
 		expect(response.headers.get("Access-Control-Allow-Origin")).toBeNull();
@@ -73,10 +70,7 @@ describe("origin validation", () => {
 	it("rejects the null Origin", async () => {
 		const upstream = stubFetch();
 
-		const response = await worker.fetch(
-			proxyRequest(TARGET, {}, "null"),
-			baseEnv,
-		);
+		const response = await worker.fetch(proxyRequest(TARGET, {}, "null"), baseEnv);
 
 		expect(response.status).toBe(403);
 		expect(upstream).not.toHaveBeenCalled();
@@ -140,7 +134,9 @@ describe("destination validation", () => {
 
 	it("leaves scheme support to fetch for an allowed hostname", async () => {
 		const target = "ftp://api.example.com/data";
-		const upstream = stubFetch(async () => { throw new TypeError("Unsupported scheme"); });
+		const upstream = stubFetch(async () => {
+			throw new TypeError("Unsupported scheme");
+		});
 		const response = await worker.fetch(proxyRequest(target), baseEnv);
 		expect(upstream.mock.calls[0]?.[0]).toBe(target);
 		expect(response.status).toBe(502);
@@ -246,9 +242,7 @@ describe("upstream failures", () => {
 			(_input, init) =>
 				new Promise<Response>((_resolve, reject) => {
 					init?.signal?.addEventListener("abort", () => {
-						reject(
-							new DOMException("The operation was aborted.", "AbortError"),
-						);
+						reject(new DOMException("The operation was aborted.", "AbortError"));
 					});
 				}),
 		);
