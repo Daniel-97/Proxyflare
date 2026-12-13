@@ -85,7 +85,7 @@ You need a Cloudflare account with Workers access. From your checkout:
 3. In **Workers & Pages → your Worker → Settings → Variables and Secrets**, add the bindings above as text (or secret bindings for sensitive values) and deploy the configuration change. `.dev.vars` is local only.
 4. Point your frontend at the deployed HTTPS Worker URL and run the preflight example against it using your configured origin and target.
 
-`keep_vars` preserves dashboard variables on subsequent Wrangler deployments. CI does not deploy. See Cloudflare's [Wrangler configuration](https://developers.cloudflare.com/workers/wrangler/configuration/) and [secrets guide](https://developers.cloudflare.com/workers/configuration/secrets/).
+`keep_vars` preserves dashboard variables on subsequent Wrangler deployments. GitHub Actions deploys after checks pass on a push to `main`, using the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets. Pull requests run checks only. See Cloudflare's [Wrangler configuration](https://developers.cloudflare.com/workers/wrangler/configuration/) and [secrets guide](https://developers.cloudflare.com/workers/configuration/secrets/).
 
 ## Request and response behavior
 
