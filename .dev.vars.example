@@ -1,9 +1,0 @@
-# Local development bindings. Copy this file to .dev.vars.
-# For GitHub deployments, set production bindings as Actions repository secrets.
-ALLOWED_ORIGINS=https://frontend.example.com,http://localhost:4321
-ALLOWED_HOSTS=api.example.com,api.example.org
-# Optional overrides:
-# ALLOWED_METHODS=GET,HEAD,POST
-# TIMEOUT_MS=15000
-# Optional: set a private random secret in .dev.vars to enable X-Proxyflare-Key.
-# PROXYFLARE_KEY=

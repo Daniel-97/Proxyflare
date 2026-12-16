@@ -24,8 +24,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PROXYFLARE_KEY: ${{ secrets.PROXYFLARE_KEY }}
-          ALLOWED_ORIGINS: ${{ secrets.ALLOWED_ORIGINS }}
-          ALLOWED_HOSTS: ${{ secrets.ALLOWED_HOSTS }}
+          ALLOWED_ORIGINS: ${{ vars.ALLOWED_ORIGINS }}
+          ALLOWED_HOSTS: ${{ vars.ALLOWED_HOSTS }}
           ALLOWED_METHODS: ${{ secrets.ALLOWED_METHODS || 'GET,HEAD,POST' }}
           TIMEOUT_MS: ${{ secrets.TIMEOUT_MS || '30000' }}
         run: |

@@ -10,11 +10,10 @@ Install Node.js 22.19 or newer and npm, then run:
 
 ```sh
 npm ci
-cp .dev.vars.example .dev.vars
-npm run dev
+npm run dev -- --var ALLOWED_ORIGINS:http://localhost:4321 --var ALLOWED_HOSTS:api.example.com
 ```
 
-Edit `.dev.vars` for your frontend and API. Wrangler serves the Worker locally at `http://localhost:8787`. With the example bindings, this preflight works without a live upstream:
+Wrangler serves the Worker locally at `http://localhost:8787`. With these bindings, this preflight works without a live upstream:
 
 ```sh
 curl -iG 'http://localhost:8787/' \
@@ -64,7 +63,7 @@ The numeric timeout setting accepts integers up to `2147483647`. No instance-spe
 
 ### Test from localhost without allowlisting it
 
-Generate a random secret (for example with `openssl rand -hex 32`). For local Wrangler, set `PROXYFLARE_KEY` in your private `.dev.vars`; for GitHub deployments, set the repository secret of the same name. For key-only access, leave both allowlists unset. From a shell with the same secret in `PROXYFLARE_KEY`:
+Generate a random secret (for example with `openssl rand -hex 32`). For local Wrangler, pass it with `--var PROXYFLARE_KEY:<value>`; for GitHub deployments, set the repository secret of the same name. For key-only access, leave both allowlists unset. From a shell with the same secret in `PROXYFLARE_KEY`:
 
 ```sh
 curl -G 'https://proxyflare.example.com/' \
@@ -78,7 +77,7 @@ The browser sends only the header **name** on preflight. Proxyflare answers loca
 
 ## Deployment
 
-For GitHub deployments, open **Settings → Secrets and variables → Actions**. Set `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` for deployment, then add any Worker settings from the table above as repository secrets with the same names. For key-only access, only `PROXYFLARE_KEY` is needed in addition to the deployment credentials.
+For GitHub deployments, open **Settings → Secrets and variables → Actions**. Under **Variables**, set `ALLOWED_ORIGINS` and `ALLOWED_HOSTS` as repository variables. Under **Secrets**, set `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` for deployment. Optional `PROXYFLARE_KEY`, `ALLOWED_METHODS`, and `TIMEOUT_MS` are also read from repository secrets. For key-only access, only `PROXYFLARE_KEY` is needed in addition to the deployment credentials.
 
 On a push to `main`, GitHub Actions runs checks and deploys the code and the five Worker settings together. Missing settings use the defaults above, replacing any previous dashboard values for those names. Removing `PROXYFLARE_KEY` from GitHub disables key access on the next deployment. Pull requests run checks only.
 
@@ -86,7 +85,7 @@ For manual deployment from your checkout:
 
 1. Authenticate with `npx wrangler login`. Check the Worker name in `wrangler.jsonc` before deploying to an account with existing Workers.
 2. Run `npm run deploy`. A fresh deployment returns `403` for proxy requests until you configure both allowlists or supply a matching configured key.
-3. In **Workers & Pages → your Worker → Settings → Variables and Secrets**, add the bindings above as text (or secret bindings for sensitive values) and deploy the configuration change. `.dev.vars` is local only.
+3. In **Workers & Pages → your Worker → Settings → Variables and Secrets**, add the bindings above as text (or secret bindings for sensitive values) and deploy the configuration change.
 4. Point your frontend at the deployed HTTPS Worker URL and run the preflight example against it using your configured origin and target.
 
 See Cloudflare's [Wrangler configuration](https://developers.cloudflare.com/workers/wrangler/configuration/) and [secrets guide](https://developers.cloudflare.com/workers/configuration/secrets/).
