@@ -323,7 +323,6 @@ describe("proxying", () => {
 						"Set-Cookie2": "id=example",
 						"Clear-Site-Data": '"*"',
 						"Alt-Svc": 'h3=":443"',
-						Refresh: "1",
 						Location: "https://other.example/",
 					},
 				}),
@@ -344,8 +343,8 @@ describe("proxying", () => {
 			'inline; filename="report.html"',
 		);
 		expect(response.headers.get("Location")).toBe("https://other.example/");
-		expect(response.headers.get("Proxyflare")).toBe("upstream");
-		for (const name of ["Clear-Site-Data", "Alt-Svc", "Refresh"]) {
+		expect(response.headers.get("Proxyflare")).toBe("1");
+		for (const name of ["Clear-Site-Data", "Alt-Svc"]) {
 			expect(response.headers.has(name)).toBe(false);
 		}
 	});

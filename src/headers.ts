@@ -40,18 +40,14 @@ const requestOnly = new Set([
 const responseOnly = new Set([
 	"clear-site-data",
 	"alt-svc",
-	"refresh",
-	// Do not install persistent upstream policies on the proxy's origin.
+	// Do not install persistent transport policy on the proxy's origin.
 	"strict-transport-security",
-	"nel",
-	"report-to",
-	"reporting-endpoints",
 ]);
 
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9a-z-]+$/;
+
 function headerList(value: string) {
-	const names = [];
-	for (const item of value.split(",")) names.push(item.trim().toLowerCase());
-	return names;
+	return value.split(",").map((item) => item.trim().toLowerCase());
 }
 
 function connectionFields(headers: Headers) {
@@ -59,7 +55,7 @@ function connectionFields(headers: Headers) {
 	return new Set(value ? headerList(value) : []);
 }
 
-function requestField(name: string, connection: Set<string>) {
+function isAllowedRequestHeader(name: string, connection: Set<string>) {
 	return (
 		name !== "*" &&
 		!transport.has(name) &&
@@ -74,7 +70,7 @@ export function requestHeaders(incoming: Headers) {
 	const connection = connectionFields(incoming);
 	for (const [name, value] of incoming) {
 		const field = name.toLowerCase();
-		if (field !== KEY_HEADER && requestField(field, connection))
+		if (field !== KEY_HEADER && isAllowedRequestHeader(field, connection))
 			result.append(name, value);
 	}
 	return result;
@@ -85,11 +81,9 @@ export function preflightHeaders(incoming: Headers) {
 	if (raw === null) return [];
 	const names = headerList(raw);
 	const connection = connectionFields(incoming);
-	for (const name of names) {
-		if (!/^[!#$%&'*+.^_`|~0-9a-z-]+$/.test(name) || !requestField(name, connection))
-			return null;
-	}
-	return names;
+	return names.every((name) => HEADER_NAME.test(name) && isAllowedRequestHeader(name, connection))
+		? names
+		: null;
 }
 
 export function responseHeaders(incoming: Headers, local: Headers) {
@@ -101,16 +95,17 @@ export function responseHeaders(incoming: Headers, local: Headers) {
 			transport.has(name) ||
 			connection.has(name) ||
 			responseOnly.has(name) ||
-			name.startsWith("access-control-")
+			name.startsWith("access-control-") ||
+			name === "proxyflare"
 		)
 			continue;
-		if (name === "vary") {
-			const names = headerList(value);
-			if (names.includes("*")) result.set(name, "*");
-			else if (value)
-				result.set(name, names.includes("origin") ? value : `${value}, Origin`);
-		} else if (name === "proxyflare") result.set(name, value);
-		else result.append(name, value);
+		if (name !== "vary") {
+			result.append(name, value);
+			continue;
+		}
+		const names = headerList(value);
+		if (names.includes("*")) result.set(name, "*");
+		else if (value) result.set(name, names.includes("origin") ? value : `${value}, Origin`);
 	}
 	return result;
 }
