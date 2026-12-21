@@ -26,7 +26,7 @@ Expect `204` and `Access-Control-Allow-Origin: http://localhost:4321`. The examp
 
 ## Calling the proxy
 
-Pass the full destination URL in the `url` query parameter. Encode the whole URL so its own query string stays intact. From an allowed origin:
+Pass the full HTTP or HTTPS destination in the `url` query parameter. Encode the whole URL so its own query string stays intact. From an allowed origin:
 
 ```js
 const proxy = new URL("https://proxy.example.com/");
@@ -97,7 +97,8 @@ See Cloudflare's [Wrangler configuration](https://developers.cloudflare.com/work
 
 - **Requests:** method, body and application headers are forwarded (including `Authorization`, API keys, `Range` and conditional headers). `Host`, `Origin`, `Referer`, hop-by-hop headers, fields named by `Connection`, `CF-*`, `X-Forwarded-*`, `Sec-*` and `Access-Control-*` are removed.
 - **Preflight:** `OPTIONS` is answered locally with `204` and `Access-Control-Max-Age: 86400`. It validates origin, destination, requested method and requested headers using the same exclusions, then lists the requested header names in `Access-Control-Allow-Headers`. Credentialed CORS is disabled.
-- **Responses:** upstream status, body and application headers are preserved, including cache directives and `Content-Type`. Upstream `Access-Control-*` headers are replaced, `Origin` is merged into `Vary`, and `Proxyflare: 1` is set. `Set-Cookie` is preserved. `Clear-Site-Data`, `Alt-Svc` and HSTS are not forwarded. Bodies stream without parsing or rebuilding; for example, multipart uploads, compressed responses and byte ranges keep their framing. There is no response cache.
+- **Responses:** upstream status, body and application headers are preserved, including cache directives and `Content-Type`. Upstream `Access-Control-*` headers are replaced, `Origin` is merged into `Vary`, and `Proxyflare: 1` is set. `Set-Cookie` is preserved. `Clear-Site-Data`, `Alt-Svc` and HSTS are not forwarded. Bodies stream without parsing or rebuilding; for example, multipart uploads, compressed responses and byte ranges keep their framing.
+- **Cache:** only GET requests may use the shared Worker cache, and only after access checks. Requests with credentials, cookies, token/key-like headers or query parameters, range/conditional headers, or client no-cache directives bypass it. A response is stored only for `200` with `Cache-Control: public` and positive `max-age`/`s-maxage`, and without `Set-Cookie` or `Vary: *`. CORS headers are rebuilt per request. POST and all ineligible requests continue to the upstream normally; upstream cache directives determine freshness.
 - **Errors:** JSON `{"error":{"code":"…","message":"…"}}`. Invalid target `400`; disallowed origin, destination or preflight `403`; method `405`; upstream failures and redirects `502`; timeout `504`; invalid configuration `500`. Redirects are not followed.
 
 ## Security notes
@@ -105,7 +106,7 @@ See Cloudflare's [Wrangler configuration](https://developers.cloudflare.com/work
 - **Origin is not authentication.** Non-browser clients can forge `Origin` and reach any path and query of an allowed host. Expose only APIs and operations you intend to allow, and use rate limiting if abuse matters.
 - **Host allowlisting does not prevent credential leakage between allowed upstreams.** A bearer token meant for one allowed API will be sent to another if the caller picks it. Scope credentials to their audience.
 - **Do not expose session cookies on the proxy origin.** A forwarded upstream `Set-Cookie` belongs to the proxy domain in the browser.
-- **The target URL is in the query string.** Keep secrets out of URLs and review logging on Cloudflare and upstream.
+- **The target URL is in the query string.** Proxyflare rejects embedded usernames and passwords (`400 INVALID_TARGET`) and non-HTTP(S) protocols (`400 INVALID_PROTOCOL`), even with an admin key. Keep secrets out of query parameters too: URLs can appear in logs.
 - Proxyflare is an application-level HTTP proxy: no WebSockets, tunnels or automatic redirect following. It authorizes hostnames, not ports or paths, and does not resolve DNS itself.
 
 ## Development

@@ -14,7 +14,12 @@ it.each([local, null])(
 		const upstream = stubFetch(
 			async () =>
 				new Response("ok", {
-					headers: { "Cache-Control": "public", "CDN-Cache-Control": "public" },
+					headers: {
+						"Cache-Control": "public",
+						"CDN-Cache-Control": "public",
+						"Cloudflare-CDN-Cache-Control": "public",
+						"Surrogate-Control": "max-age=3600",
+					},
 				}),
 		);
 		const response = await worker.fetch(
@@ -39,6 +44,8 @@ it.each([local, null])(
 		expect(response.headers.get("Access-Control-Allow-Origin")).toBe(origin);
 		expect(response.headers.get("Cache-Control")).toBe("no-store");
 		expect(response.headers.get("CDN-Cache-Control")).toBe("no-store");
+		expect(response.headers.get("Cloudflare-CDN-Cache-Control")).toBe("no-store");
+		expect(response.headers.has("Surrogate-Control")).toBe(false);
 		expect(response.headers.get("Vary")).toBe("*");
 	},
 );
@@ -86,6 +93,30 @@ it("answers a keyed browser preflight locally but requires the secret on the act
 	expect((await worker.fetch(preflight, baseEnv)).status).toBe(403);
 	expect((await worker.fetch(proxyRequest(target, {}, local), env)).status).toBe(403);
 	expect((await worker.fetch(proxyRequest(target, {}, ORIGIN), env)).status).toBe(403);
+	expect(upstream).not.toHaveBeenCalled();
+});
+
+it("allows a JSON POST preflight with only the key name, then checks the key", async () => {
+	const upstream = stubFetch();
+	const preflight = proxyRequest(
+		target,
+		{
+			method: "OPTIONS",
+			headers: {
+				"Access-Control-Request-Method": "POST",
+				"Access-Control-Request-Headers": "content-type,x-proxyflare-key",
+			},
+		},
+		local,
+	);
+	const response = await worker.fetch(preflight, env);
+	expect(response.status).toBe(204);
+	expect(response.headers.get("Access-Control-Allow-Methods")).toContain("POST");
+	expect(response.headers.get("Access-Control-Allow-Headers")).toBe(
+		"content-type, x-proxyflare-key",
+	);
+	const post = proxyRequest(target, { method: "POST", body: "{}" }, local);
+	expect((await worker.fetch(post, env)).status).toBe(403);
 	expect(upstream).not.toHaveBeenCalled();
 });
 

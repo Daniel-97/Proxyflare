@@ -174,7 +174,7 @@ describe("proxying", () => {
 		expect(response.headers.get("Vary")?.toLowerCase()).toContain("origin");
 	});
 
-	it("forwards a POST body and allowed request headers", async () => {
+	it("forwards a POST body and allowed request headers by default", async () => {
 		let forwardedBody = "";
 		let forwardedHeaders: Headers | undefined;
 		stubFetch(async (_input, init) => {
@@ -189,7 +189,7 @@ describe("proxying", () => {
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ name: "test" }),
 			}),
-			{ ...baseEnv, ALLOWED_METHODS: "GET,HEAD,POST" },
+			baseEnv,
 		);
 
 		expect(response.status).toBe(201);
@@ -465,6 +465,104 @@ describe("proxying", () => {
 	});
 });
 
+describe("shared GET cache", () => {
+	function stubCache() {
+		const entries = new Map<string, Response>();
+		const cache = {
+			match: vi.fn(async (request: RequestInfo | URL) => {
+				const key = request instanceof Request ? request.url : String(request);
+				return entries.get(key)?.clone();
+			}),
+			put: vi.fn(async (request: RequestInfo | URL, response: Response) => {
+				const key = request instanceof Request ? request.url : String(request);
+				entries.set(key, response.clone());
+			}),
+		};
+		vi.stubGlobal("caches", { default: cache });
+		const pending: Promise<unknown>[] = [];
+		const ctx = {
+			waitUntil: (promise: Promise<unknown>) => pending.push(promise),
+			passThroughOnException: () => undefined,
+		} as unknown as ExecutionContext;
+		return { cache, ctx, flush: () => Promise.all(pending) };
+	}
+
+	it("reuses explicitly public GET responses and rebuilds CORS per request", async () => {
+		const { cache, ctx, flush } = stubCache();
+		const upstream = stubFetch(async () =>
+			new Response("shared", { headers: { "Cache-Control": "public, max-age=60" } }),
+		);
+		const env = { ...baseEnv, ALLOWED_ORIGINS: `${ORIGIN},https://other.example` };
+		const first = await worker.fetch(proxyRequest(), env, ctx);
+		await flush();
+		const second = await worker.fetch(
+			proxyRequest(TARGET, {}, "https://other.example"),
+			env,
+			ctx,
+		);
+
+		expect(await first.text()).toBe("shared");
+		expect(await second.text()).toBe("shared");
+		expect(second.headers.get("Access-Control-Allow-Origin")).toBe("https://other.example");
+		expect(upstream).toHaveBeenCalledTimes(1);
+		expect(cache.match).toHaveBeenCalledTimes(2);
+		expect(cache.put).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([
+		["authorization", { Authorization: "Bearer user" }, TARGET],
+		["cookie", { Cookie: "session=user" }, TARGET],
+		["API key", { "X-Api-Key": "shared-key" }, TARGET],
+		["range", { Range: "bytes=0-10" }, TARGET],
+		["request no-cache", { "Cache-Control": "no-cache" }, TARGET],
+		["token query", {}, "https://api.example.com/data?access_token=secret"],
+	])("bypasses requests with %s", async (_case, headers, target) => {
+		const { cache, ctx } = stubCache();
+		const upstream = stubFetch(async () =>
+			new Response("private", { headers: { "Cache-Control": "public, max-age=60" } }),
+		);
+		await worker.fetch(proxyRequest(target, { headers }), baseEnv, ctx);
+
+		expect(upstream).toHaveBeenCalledTimes(1);
+		expect(cache.match).not.toHaveBeenCalled();
+		expect(cache.put).not.toHaveBeenCalled();
+	});
+
+	it.each(["read", "write"])("falls back when the cache %s fails", async (operation) => {
+		const { cache, ctx, flush } = stubCache();
+		if (operation === "read") cache.match.mockRejectedValue(new Error("cache unavailable"));
+		else cache.put.mockRejectedValue(new Error("cache unavailable"));
+		const upstream = stubFetch(async () =>
+			new Response("still available", {
+				headers: { "Cache-Control": "public, max-age=60" },
+			}),
+		);
+
+		const response = await worker.fetch(proxyRequest(), baseEnv, ctx);
+		await flush();
+
+		expect(response.status).toBe(200);
+		expect(await response.text()).toBe("still available");
+		expect(upstream).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([
+		["no public directive", { "Cache-Control": "max-age=60" }],
+		["private", { "Cache-Control": "private, max-age=60" }],
+		["no-store", { "Cache-Control": "public, no-store, max-age=60" }],
+		["zero freshness", { "Cache-Control": "public, max-age=0" }],
+		["zero shared freshness", { "Cache-Control": "public, max-age=60, s-maxage=0" }],
+		["Set-Cookie", { "Cache-Control": "public, max-age=60", "Set-Cookie": "session=x" }],
+		["Vary wildcard", { "Cache-Control": "public, max-age=60", Vary: "*" }],
+	])("does not store responses with %s", async (_case, responseHeaders) => {
+		const { cache, ctx } = stubCache();
+		stubFetch(async () => new Response("not cached", { headers: responseHeaders }));
+		await worker.fetch(proxyRequest(), baseEnv, ctx);
+
+		expect(cache.put).not.toHaveBeenCalled();
+	});
+});
+
 describe("CORS preflight", () => {
 	it("does not grant extra headers when none were requested", async () => {
 		const upstream = stubFetch();
@@ -513,7 +611,7 @@ describe("CORS preflight", () => {
 					"Access-Control-Request-Headers": "Content-Type, AUTHORIZATION, X-Api-Key",
 				},
 			}),
-			{ ...baseEnv, ALLOWED_METHODS: "GET,HEAD,POST" },
+			baseEnv,
 		);
 
 		expect(response.status).toBe(204);

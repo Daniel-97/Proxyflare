@@ -7,12 +7,8 @@ export interface Bindings {
 }
 
 function list(value: string) {
-	const items: string[] = [];
-	for (const entry of value.split(",")) {
-		const item = entry.trim();
-		if (!item) throw new Error("Empty list entry");
-		items.push(item);
-	}
+	const items = value.split(",").map((entry) => entry.trim());
+	if (items.includes("")) throw new Error("Empty list entry");
 	return items;
 }
 
@@ -21,25 +17,11 @@ function allowlist(value?: string) {
 }
 
 export function allowedOrigins(env: Bindings) {
-	const origins: string[] = [];
-	for (const origin of allowlist(env.ALLOWED_ORIGINS)) {
+	return allowlist(env.ALLOWED_ORIGINS).map((origin) => {
 		const parsed = new URL(origin);
 		if (!["https:", "http:"].includes(parsed.protocol)) throw new Error("Invalid origin");
-		origins.push(parsed.origin);
-	}
-	return origins;
-}
-
-function integer(value: string, min: number) {
-	const number = Number(value);
-	if (
-		typeof value !== "string" ||
-		!Number.isInteger(number) ||
-		number < min ||
-		number > 2_147_483_647
-	)
-		throw new Error("Invalid integer");
-	return number;
+		return parsed.origin;
+	});
 }
 
 export function configuration({
@@ -56,9 +38,14 @@ export function configuration({
 		if (!["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"].includes(method))
 			throw new Error("Invalid method");
 	}
-	return {
-		hosts,
-		methods,
-		timeout: integer(TIMEOUT_MS, 1),
-	};
+	const timeout = Number(TIMEOUT_MS);
+	if (
+		typeof TIMEOUT_MS !== "string" ||
+		!Number.isInteger(timeout) ||
+		timeout < 1 ||
+		timeout > 2_147_483_647
+	)
+		throw new Error("Invalid timeout");
+
+	return { hosts, methods, timeout };
 }
