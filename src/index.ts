@@ -246,10 +246,12 @@ async function handleRequest(
 	}
 
 	let config: ReturnType<typeof configuration>;
+	let originAllowed = false;
 	try {
 		// Allow known origins to read errors in the remaining settings.
 		const origins = allowedOrigins(env);
 		if (origin && origins.includes(origin)) headers.set("Access-Control-Allow-Origin", origin);
+		originAllowed = origin !== null && origins.includes(origin);
 		config = configuration(env);
 	} catch {
 		return error(500, "INVALID_CONFIG", "The proxy configuration is invalid.");
@@ -269,7 +271,10 @@ async function handleRequest(
 		return error(403, "INVALID_KEY", "Invalid proxy key.");
 
 	const bypassAllowlist = hasValidAdminKey || isAdminPreflight;
-	if (origin && bypassAllowlist) headers.set("Access-Control-Allow-Origin", origin);
+	if (origin && (bypassAllowlist || originAllowed)) {
+		headers.set("Access-Control-Allow-Origin", origin);
+		headers.set("Access-Control-Allow-Credentials", "true");
+	}
 	if (!bypassAllowlist && !headers.has("Access-Control-Allow-Origin"))
 		return error(403, "ORIGIN_NOT_ALLOWED", "The requesting origin is not allowed.");
 
