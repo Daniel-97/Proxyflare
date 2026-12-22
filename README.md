@@ -88,7 +88,7 @@ In the repository's **Settings → Secrets and variables → Actions**:
 - **Secrets:** `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` (deploy credentials)
 - **Optional secrets:** `PROXYFLARE_KEY`, `ALLOWED_METHODS`, `TIMEOUT_MS`
 
-Every push to `main` runs the checks and deploys the Worker with these values. Missing settings use the defaults above. Pull requests only run the checks.
+Every push to `main` runs the checks and deploys the Worker with these values. Missing settings use the defaults above. Pull requests only run the checks. You can also deploy manually: **Actions → CI → Run workflow** on `main` runs the same checks and deploys with the same values.
 
 ### Manual deployment
 
@@ -97,7 +97,7 @@ npx wrangler login
 npm run deploy
 ```
 
-Check the Worker name in `wrangler.jsonc` first. Then set the bindings in **Workers & Pages → your Worker → Settings → Variables and Secrets** and deploy the configuration change.
+Check the Worker name in `wrangler.jsonc` first. Then set the bindings in **Workers & Pages → your Worker → Settings → Variables and Secrets** and deploy the configuration change. If local Wrangler cannot authenticate, run the same deployment from **Actions → CI → Run workflow** instead.
 
 See Cloudflare's [Wrangler configuration](https://developers.cloudflare.com/workers/wrangler/configuration/) and [secrets guide](https://developers.cloudflare.com/workers/configuration/secrets/).
 
