@@ -3,7 +3,6 @@ export interface Bindings {
 	ALLOWED_ORIGINS?: string;
 	ALLOWED_HOSTS?: string;
 	ALLOWED_METHODS?: string;
-	ALLOW_CREDENTIALS?: string;
 	TIMEOUT_MS?: string;
 }
 
@@ -26,14 +25,10 @@ export function allowedOrigins(env: Bindings) {
 }
 
 export function configuration({
-	PROXYFLARE_KEY,
-	ALLOWED_ORIGINS,
 	ALLOWED_HOSTS,
 	ALLOWED_METHODS = "GET,HEAD,POST",
-	ALLOW_CREDENTIALS,
 	TIMEOUT_MS = "30000",
 }: Bindings) {
-	const origins = allowedOrigins({ ALLOWED_ORIGINS });
 	const hosts = allowlist(ALLOWED_HOSTS?.toLowerCase());
 	for (const host of hosts) {
 		if (new URL(`https://${host}`).hostname !== host) throw new Error("Invalid hostname");
@@ -51,13 +46,6 @@ export function configuration({
 		timeout > 2_147_483_647
 	)
 		throw new Error("Invalid timeout");
-	const credentialed = ALLOW_CREDENTIALS === "true";
-	if (credentialed) {
-		if (origins.length !== 1 || hosts.length !== 1)
-			throw new Error("Credentialed mode requires one origin and one host");
-		if (typeof PROXYFLARE_KEY === "string" && PROXYFLARE_KEY.trim().length > 0)
-			throw new Error("Credentialed mode does not allow an admin key");
-	}
 
-	return { origins, hosts, methods, timeout, credentialed };
+	return { hosts, methods, timeout };
 }

@@ -331,7 +331,7 @@ describe("proxying", () => {
 		const response = await worker.fetch(proxyRequest(), baseEnv);
 
 		expect(response.headers.get("Access-Control-Allow-Origin")).toBe(ORIGIN);
-		expect(response.headers.get("Access-Control-Allow-Credentials")).toBeNull();
+		expect(response.headers.get("Access-Control-Allow-Credentials")).toBe("true");
 		expect(response.headers.get("Set-Cookie")).toBe("session=secret; HttpOnly");
 		expect(response.headers.get("Set-Cookie2")).toBe("id=example");
 		expect(response.headers.get("X-Upstream")).toBe("secret");
