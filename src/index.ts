@@ -70,31 +70,13 @@ function isAllowedRequestHeader(name: string, connection: Set<string>) {
 	);
 }
 
-function requestCookies(value: string, allowed: Set<string>) {
-	const kept: string[] = [];
-	for (const part of value.split(/[;,]/)) {
-		const item = part.trim();
-		const separator = item.indexOf("=");
-		if (separator > 0 && allowed.has(item.slice(0, separator).trim())) kept.push(item);
-	}
-	return kept.join("; ");
-}
-
-function requestHeaders(incoming: Headers, allowedCookies?: Set<string>) {
+function requestHeaders(incoming: Headers) {
 	const result = new Headers();
 	const connection = connectionFields(incoming);
 	for (const [name, value] of incoming) {
 		const field = name.toLowerCase();
-		if (allowedCookies && field === "cookie") continue;
 		if (field !== KEY_HEADER && isAllowedRequestHeader(field, connection))
 			result.append(name, value);
-	}
-	if (allowedCookies && isAllowedRequestHeader("cookie", connection)) {
-		const cookie = incoming.get("cookie");
-		if (cookie !== null) {
-			const filtered = requestCookies(cookie, allowedCookies);
-			if (filtered) result.set("Cookie", filtered);
-		}
 	}
 	return result;
 }
@@ -110,10 +92,10 @@ function preflightHeaders(incoming: Headers) {
 	return names;
 }
 
-function responseCookies(raw: string, allowed: Set<string>) {
+function responseCookies(raw: string) {
 	const [pair = "", ...attributes] = raw.split(";");
 	const separator = pair.indexOf("=");
-	if (separator <= 0 || !allowed.has(pair.slice(0, separator).trim())) return null;
+	if (separator <= 0) return null;
 	let secure = false;
 	const kept = attributes
 		.map((attribute) => attribute.trim())
@@ -127,7 +109,7 @@ function responseCookies(raw: string, allowed: Set<string>) {
 	return [pair.trim(), ...kept].join("; ");
 }
 
-function responseHeaders(incoming: Headers, local: Headers, allowedCookies?: Set<string>) {
+function responseHeaders(incoming: Headers, local: Headers, credentialed = false) {
 	const result = new Headers(local);
 	const connection = connectionFields(incoming);
 	for (const [field, value] of incoming) {
@@ -137,7 +119,7 @@ function responseHeaders(incoming: Headers, local: Headers, allowedCookies?: Set
 			connection.has(name) ||
 			BLOCKED_RESPONSE_HEADERS.has(name) ||
 			name.startsWith("access-control-") ||
-			(allowedCookies && (name === "set-cookie" || name === "set-cookie2"))
+			(credentialed && (name === "set-cookie" || name === "set-cookie2"))
 		)
 			continue;
 		if (name !== "vary") {
@@ -148,9 +130,9 @@ function responseHeaders(incoming: Headers, local: Headers, allowedCookies?: Set
 		if (names.includes("*")) result.set(name, "*");
 		else if (value) result.set(name, names.includes("origin") ? value : `${value}, Origin`);
 	}
-	if (allowedCookies && !connection.has("set-cookie")) {
+	if (credentialed && !connection.has("set-cookie")) {
 		for (const raw of incoming.getSetCookie()) {
-			const cookie = responseCookies(raw, allowedCookies);
+			const cookie = responseCookies(raw);
 			if (cookie) result.append("Set-Cookie", cookie);
 		}
 	}
@@ -248,9 +230,8 @@ function upstreamResponse(
 	method: string,
 	hasValidAdminKey: boolean,
 	credentialed: boolean,
-	allowedCookies?: Set<string>,
 ) {
-	const result = responseHeaders(upstream.headers, headers, allowedCookies);
+	const result = responseHeaders(upstream.headers, headers, credentialed);
 	if (hasValidAdminKey || credentialed) {
 		// Shared caches must never serve an authenticated or credentialed response.
 		result.set("Cache-Control", "no-store");
@@ -301,7 +282,6 @@ async function handleRequest(
 
 	if (config.credentialed && headers.has("Access-Control-Allow-Origin"))
 		headers.set("Access-Control-Allow-Credentials", "true");
-	const allowedCookies = config.credentialed ? new Set(config.cookies) : undefined;
 
 	const adminKey = env.PROXYFLARE_KEY;
 	const keyEnabled = typeof adminKey === "string" && adminKey.trim().length > 0;
@@ -361,7 +341,7 @@ async function handleRequest(
 	if (request.body && (method === "GET" || method === "HEAD"))
 		return error(400, "INVALID_BODY", "This method does not accept a body.");
 
-	const outgoingHeaders = requestHeaders(incoming, allowedCookies);
+	const outgoingHeaders = requestHeaders(incoming);
 	let responseCache: Cache | undefined;
 	let key: Request | undefined;
 	if (
@@ -414,7 +394,6 @@ async function handleRequest(
 			method,
 			hasValidAdminKey,
 			config.credentialed,
-			allowedCookies,
 		);
 	} catch {
 		if (request.signal.aborted)

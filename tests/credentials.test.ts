@@ -2,14 +2,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { baseEnv, ORIGIN, proxyRequest, stubFetch, TARGET } from "./helpers";
 
-const cookieEnv = { ...baseEnv, ALLOWED_COOKIES: "session,prefs" };
+const cookieEnv = { ...baseEnv, ALLOW_CREDENTIALS: "true" };
 
 afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
 describe("credentialed cookie mode", () => {
-	it("keeps default cookie forwarding and CORS unchanged when ALLOWED_COOKIES is absent", async () => {
+	it("keeps default cookie forwarding and CORS unchanged when ALLOW_CREDENTIALS is absent", async () => {
 		let forwarded: Headers | undefined;
 		stubFetch(async (_input, init) => {
 			forwarded = new Headers(init?.headers);
@@ -32,7 +32,7 @@ describe("credentialed cookie mode", () => {
 		expect(response.headers.get("Set-Cookie")).toBe("session=abc; HttpOnly");
 	});
 
-	it("treats a blank ALLOWED_COOKIES as disabled", async () => {
+	it("treats any ALLOW_CREDENTIALS value other than true as disabled", async () => {
 		let forwarded: Headers | undefined;
 		stubFetch(async (_input, init) => {
 			forwarded = new Headers(init?.headers);
@@ -41,7 +41,7 @@ describe("credentialed cookie mode", () => {
 
 		const response = await worker.fetch(
 			proxyRequest(TARGET, { headers: { Cookie: "session=abc; extra=1" } }),
-			{ ...baseEnv, ALLOWED_COOKIES: "  " },
+			{ ...baseEnv, ALLOW_CREDENTIALS: "TRUE" },
 		);
 
 		expect(forwarded?.get("cookie")).toBe("session=abc; extra=1");
@@ -50,14 +50,14 @@ describe("credentialed cookie mode", () => {
 	});
 
 	it.each([
-		["no allowed origin", { ALLOWED_HOSTS: "api.example.com", ALLOWED_COOKIES: "session" }],
-		["no allowed host", { ALLOWED_ORIGINS: ORIGIN, ALLOWED_COOKIES: "session" }],
+		["no allowed origin", { ALLOWED_HOSTS: "api.example.com", ALLOW_CREDENTIALS: "true" }],
+		["no allowed host", { ALLOWED_ORIGINS: ORIGIN, ALLOW_CREDENTIALS: "true" }],
 		[
 			"multiple origins",
 			{
 				...baseEnv,
 				ALLOWED_ORIGINS: `${ORIGIN},https://other.example`,
-				ALLOWED_COOKIES: "session",
+				ALLOW_CREDENTIALS: "true",
 			},
 		],
 		[
@@ -65,15 +65,13 @@ describe("credentialed cookie mode", () => {
 			{
 				...baseEnv,
 				ALLOWED_HOSTS: "api.example.com,other.example.com",
-				ALLOWED_COOKIES: "session",
+				ALLOW_CREDENTIALS: "true",
 			},
 		],
 		[
 			"an admin key",
-			{ ...baseEnv, ALLOWED_COOKIES: "session", PROXYFLARE_KEY: "unit-test-secret" },
+			{ ...baseEnv, ALLOW_CREDENTIALS: "true", PROXYFLARE_KEY: "unit-test-secret" },
 		],
-		["an invalid cookie name", { ...baseEnv, ALLOWED_COOKIES: "session;bad" }],
-		["an empty cookie entry", { ...baseEnv, ALLOWED_COOKIES: "session," }],
 	])("rejects credentialed configuration with %s", async (_case, env) => {
 		const upstream = stubFetch();
 		const response = await worker.fetch(proxyRequest(TARGET), env);
@@ -137,7 +135,7 @@ describe("credentialed cookie mode", () => {
 		expect(upstream).not.toHaveBeenCalled();
 	});
 
-	it("forwards only explicitly allowed request cookie names", async () => {
+	it("forwards all request cookies including unknown names unchanged", async () => {
 		let forwarded: Headers | undefined;
 		stubFetch(async (_input, init) => {
 			forwarded = new Headers(init?.headers);
@@ -147,46 +145,18 @@ describe("credentialed cookie mode", () => {
 		await worker.fetch(
 			proxyRequest(TARGET, {
 				headers: {
-					Cookie: "session=abc; secret=1; Session=upper; prefs=dark; session_extra=2",
+					Cookie: "session=abc; secret=1; Session=upper; unknown_name=2; __cflb=xyz",
 				},
 			}),
 			cookieEnv,
 		);
 
-		expect(forwarded?.get("cookie")).toBe("session=abc; prefs=dark");
-	});
-
-	it("does not leak disallowed cookies from repeated Cookie headers", async () => {
-		let forwarded: Headers | undefined;
-		stubFetch(async (_input, init) => {
-			forwarded = new Headers(init?.headers);
-			return new Response("ok");
-		});
-		const headers = new Headers();
-		headers.append("Cookie", "session=abc");
-		headers.append("Cookie", "secret=1");
-
-		await worker.fetch(proxyRequest(TARGET, { headers }), cookieEnv);
-
-		expect(forwarded?.get("cookie")).toBe("session=abc");
-	});
-
-	it("omits Cookie when none of the allowed names are present", async () => {
-		let forwarded: Headers | undefined;
-		stubFetch(async (_input, init) => {
-			forwarded = new Headers(init?.headers);
-			return new Response("ok");
-		});
-
-		await worker.fetch(
-			proxyRequest(TARGET, { headers: { Cookie: "secret=1; Session=upper" } }),
-			cookieEnv,
+		expect(forwarded?.get("cookie")).toBe(
+			"session=abc; secret=1; Session=upper; unknown_name=2; __cflb=xyz",
 		);
-
-		expect(forwarded?.has("cookie")).toBe(false);
 	});
 
-	it("forwards only allowed Set-Cookie fields separately and removes Domain", async () => {
+	it("forwards all Set-Cookie fields separately with Domain removed, Secure added and Path preserved", async () => {
 		const upstreamHeaders = new Headers();
 		upstreamHeaders.append(
 			"Set-Cookie",
@@ -195,11 +165,11 @@ describe("credentialed cookie mode", () => {
 		upstreamHeaders.append("Set-Cookie", "secret=1; Path=/; HttpOnly");
 		upstreamHeaders.append(
 			"Set-Cookie",
-			"prefs=dark; Domain=.example.com; Path=/; Secure",
+			"unknown_name=dark; Domain=.example.com; Path=/api; Secure",
 		);
 		upstreamHeaders.append(
 			"Set-Cookie",
-			"prefs_extra=other; Domain=proxy.example.com; HttpOnly",
+			"__cflb=other; Domain=proxy.example.com; HttpOnly",
 		);
 		upstreamHeaders.set("Set-Cookie2", "legacy=1");
 		stubFetch(async () => new Response("ok", { headers: upstreamHeaders }));
@@ -212,29 +182,12 @@ describe("credentialed cookie mode", () => {
 		const cookies = response.headers.getSetCookie();
 		expect(cookies).toEqual([
 			"session=abc; Path=/; HttpOnly; Secure; SameSite=None",
-			"prefs=dark; Path=/; Secure",
+			"secret=1; Path=/; HttpOnly; Secure",
+			"unknown_name=dark; Path=/api; Secure",
+			"__cflb=other; HttpOnly; Secure",
 		]);
 		expect(response.headers.has("Set-Cookie2")).toBe(false);
 		for (const cookie of cookies) expect(cookie.toLowerCase()).not.toContain("domain=");
-	});
-
-	it("adds Secure when missing and preserves non-root Path unchanged", async () => {
-		const upstreamHeaders = new Headers();
-		upstreamHeaders.append("Set-Cookie", "__cflb=abc; Path=/; HttpOnly");
-		upstreamHeaders.append("Set-Cookie", "prefs=dark; Path=/api; HttpOnly");
-		upstreamHeaders.append("Set-Cookie", "session=abc; Path=/api; Secure");
-		stubFetch(async () => new Response("ok", { headers: upstreamHeaders }));
-
-		const response = await worker.fetch(proxyRequest(TARGET), {
-			...cookieEnv,
-			ALLOWED_COOKIES: "session,prefs,__cflb",
-		});
-
-		expect(response.headers.getSetCookie()).toEqual([
-			"__cflb=abc; Path=/; HttpOnly; Secure",
-			"prefs=dark; Path=/api; HttpOnly; Secure",
-			"session=abc; Path=/api; Secure",
-		]);
 	});
 
 	it("suppresses cookies nominated by Connection in credentialed mode", async () => {
