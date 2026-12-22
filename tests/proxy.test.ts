@@ -490,7 +490,9 @@ describe("shared GET cache", () => {
 	it("reuses explicitly public GET responses and rebuilds CORS per request", async () => {
 		const { cache, ctx, flush } = stubCache();
 		const upstream = stubFetch(async () =>
-			new Response("shared", { headers: { "Cache-Control": "public, max-age=60" } }),
+			new Response("shared", {
+				headers: { "Cache-Control": "public, max-age=60", "X-Proxyflare-Cache": "upstream" },
+			}),
 		);
 		const env = { ...baseEnv, ALLOWED_ORIGINS: `${ORIGIN},https://other.example` };
 		const first = await worker.fetch(proxyRequest(), env, ctx);
@@ -502,6 +504,8 @@ describe("shared GET cache", () => {
 		);
 
 		expect(await first.text()).toBe("shared");
+		expect(first.headers.get("X-Proxyflare-Cache")).toBe("MISS");
+		expect(second.headers.get("X-Proxyflare-Cache")).toBe("HIT");
 		expect(await second.text()).toBe("shared");
 		expect(second.headers.get("Access-Control-Allow-Origin")).toBe("https://other.example");
 		expect(upstream).toHaveBeenCalledTimes(1);
@@ -521,7 +525,8 @@ describe("shared GET cache", () => {
 		const upstream = stubFetch(async () =>
 			new Response("private", { headers: { "Cache-Control": "public, max-age=60" } }),
 		);
-		await worker.fetch(proxyRequest(target, { headers }), baseEnv, ctx);
+		const response = await worker.fetch(proxyRequest(target, { headers }), baseEnv, ctx);
+		expect(response.headers.get("X-Proxyflare-Cache")).toBe("BYPASS");
 
 		expect(upstream).toHaveBeenCalledTimes(1);
 		expect(cache.match).not.toHaveBeenCalled();
@@ -543,6 +548,7 @@ describe("shared GET cache", () => {
 
 		expect(response.status).toBe(200);
 		expect(await response.text()).toBe("still available");
+		expect(response.headers.get("X-Proxyflare-Cache")).toBe(operation === "read" ? "BYPASS" : "MISS");
 		expect(upstream).toHaveBeenCalledTimes(1);
 	});
 

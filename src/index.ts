@@ -1,6 +1,7 @@
 import { allowedOrigins, type Bindings, configuration } from "./config";
 
 const KEY_HEADER = "x-proxyflare-key";
+const CACHE_HEADER = "x-proxyflare-cache";
 const PREFLIGHT_MAX_AGE = 86400;
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9a-z-]+$/;
 
@@ -43,6 +44,7 @@ const BLOCKED_REQUEST_HEADERS = new Set([
 
 const BLOCKED_RESPONSE_HEADERS = new Set([
 	"proxyflare",
+	CACHE_HEADER,
 	"clear-site-data",
 	"alt-svc",
 	// Do not install persistent transport policy on the proxy's origin.
@@ -229,6 +231,7 @@ async function handleRequest(
 	const origin = incoming.get("Origin");
 	const headers = new Headers({
 		Proxyflare: "1",
+		[CACHE_HEADER]: "BYPASS",
 		"Access-Control-Expose-Headers": "*",
 		Vary: isPreflight
 			? "Origin, Access-Control-Request-Method, Access-Control-Request-Headers"
@@ -311,8 +314,10 @@ async function handleRequest(
 			responseCache = caches.default;
 			key = await cacheKey(request, target, outgoingHeaders);
 			const cached = await responseCache.match(key);
+			headers.set(CACHE_HEADER, cached ? "HIT" : "MISS");
 			if (cached) return upstreamResponse(cached, headers, method, false);
 		} catch {
+			headers.set(CACHE_HEADER, "BYPASS");
 			key = undefined;
 		}
 	}

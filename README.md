@@ -101,6 +101,8 @@ See Cloudflare's [Wrangler configuration](https://developers.cloudflare.com/work
 - **Cache:** only GET requests may use the shared Worker cache, and only after access checks. Requests with credentials, cookies, token/key-like headers or query parameters, range/conditional headers, or client no-cache directives bypass it. A response is stored only for `200` with `Cache-Control: public` and positive `max-age`/`s-maxage`, and without `Set-Cookie` or `Vary: *`. CORS headers are rebuilt per request. POST and all ineligible requests continue to the upstream normally; upstream cache directives determine freshness.
 - **Errors:** JSON `{"error":{"code":"…","message":"…"}}`. Invalid target `400`; disallowed origin, destination or preflight `403`; method `405`; upstream failures and redirects `502`; timeout `504`; invalid configuration `500`. Redirects are not followed.
 
+`X-Proxyflare-Cache` reports the Worker’s cache lookup for this request: `HIT` means the cached response was served; `MISS` means no entry was found (the upstream response might not be stored); `BYPASS` means the lookup was skipped or unavailable.
+
 ## Security notes
 
 - **Origin is not authentication.** Non-browser clients can forge `Origin` and reach any path and query of an allowed host. Expose only APIs and operations you intend to allow, and use rate limiting if abuse matters.
