@@ -76,6 +76,8 @@ Proxyflare always sends `Access-Control-Allow-Credentials: true` alongside `Acce
 
 Browsers block credentialed fetches from HTTPS pages to plain HTTP endpoints as mixed content, so serve the proxy over HTTPS. Use a dedicated, isolated proxy hostname that shares no cookies with other applications, and keep the upstream host allowlist scoped to the API you intend to expose. Request `Cookie` headers and upstream `Set-Cookie` headers are forwarded verbatim, including any `Domain` attribute; browsers reject cookies whose `Domain` does not match the proxy hostname. Do not put session cookies on a shared hostname or expose unrelated applications there.
 
+Cookies are scoped to the proxy hostname, not to the origin that started the session: the browser attaches them to credentialed requests from every allowlisted origin. With multiple entries in `ALLOWED_ORIGINS` on one instance, all allowlisted frontends share the proxy's cookie jar and can use each other's upstream sessions. Keep one project — one origin — per instance.
+
 ## Deployment
 
 ### GitHub Actions
