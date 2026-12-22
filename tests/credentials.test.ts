@@ -32,7 +32,7 @@ describe("credentialed CORS", () => {
 		expect(response.headers.get("Access-Control-Allow-Credentials")).toBe("true");
 	});
 
-	it("adds credentials on early configuration errors for an allowed origin", async () => {
+	it("keeps the error-path origin grant without credentials for allowed origins", async () => {
 		const upstream = stubFetch();
 		const response = await worker.fetch(proxyRequest(), {
 			...baseEnv,
@@ -41,7 +41,7 @@ describe("credentialed CORS", () => {
 
 		expect(response.status).toBe(500);
 		expect(response.headers.get("Access-Control-Allow-Origin")).toBe(ORIGIN);
-		expect(response.headers.get("Access-Control-Allow-Credentials")).toBe("true");
+		expect(response.headers.get("Access-Control-Allow-Credentials")).toBeNull();
 		expect(upstream).not.toHaveBeenCalled();
 	});
 
@@ -62,7 +62,7 @@ describe("credentialed CORS", () => {
 		expect(upstream).not.toHaveBeenCalled();
 	});
 
-	it("does not add credentials on the admin-key bypass path", async () => {
+	it("adds credentials on the admin-key bypass path", async () => {
 		const upstream = stubFetch();
 		const env = { PROXYFLARE_KEY: "unit-test-secret" };
 		const response = await worker.fetch(
@@ -76,8 +76,32 @@ describe("credentialed CORS", () => {
 
 		expect(response.status).toBe(200);
 		expect(response.headers.get("Access-Control-Allow-Origin")).toBe("https://other.example");
-		expect(response.headers.get("Access-Control-Allow-Credentials")).toBeNull();
+		expect(response.headers.get("Access-Control-Allow-Credentials")).toBe("true");
 		expect(upstream).toHaveBeenCalledTimes(1);
+	});
+
+	it("adds credentials on admin-key preflight responses", async () => {
+		const upstream = stubFetch();
+		const env = { PROXYFLARE_KEY: "unit-test-secret" };
+		const response = await worker.fetch(
+			proxyRequest(
+				"https://unlisted.example/products",
+				{
+					method: "OPTIONS",
+					headers: {
+						"Access-Control-Request-Method": "GET",
+						"Access-Control-Request-Headers": "x-proxyflare-key",
+					},
+				},
+				"https://other.example",
+			),
+			env,
+		);
+
+		expect(response.status).toBe(204);
+		expect(response.headers.get("Access-Control-Allow-Origin")).toBe("https://other.example");
+		expect(response.headers.get("Access-Control-Allow-Credentials")).toBe("true");
+		expect(upstream).not.toHaveBeenCalled();
 	});
 
 	it("round-trips multiple Set-Cookie fields verbatim including Domain", async () => {
