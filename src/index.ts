@@ -70,13 +70,31 @@ function isAllowedRequestHeader(name: string, connection: Set<string>) {
 	);
 }
 
-function requestHeaders(incoming: Headers) {
+function requestCookies(value: string, allowed: Set<string>) {
+	const kept: string[] = [];
+	for (const part of value.split(/[;,]/)) {
+		const item = part.trim();
+		const separator = item.indexOf("=");
+		if (separator > 0 && allowed.has(item.slice(0, separator).trim())) kept.push(item);
+	}
+	return kept.join("; ");
+}
+
+function requestHeaders(incoming: Headers, allowedCookies?: Set<string>) {
 	const result = new Headers();
 	const connection = connectionFields(incoming);
 	for (const [name, value] of incoming) {
 		const field = name.toLowerCase();
+		if (allowedCookies && field === "cookie") continue;
 		if (field !== KEY_HEADER && isAllowedRequestHeader(field, connection))
 			result.append(name, value);
+	}
+	if (allowedCookies && isAllowedRequestHeader("cookie", connection)) {
+		const cookie = incoming.get("cookie");
+		if (cookie !== null) {
+			const filtered = requestCookies(cookie, allowedCookies);
+			if (filtered) result.set("Cookie", filtered);
+		}
 	}
 	return result;
 }
@@ -92,7 +110,24 @@ function preflightHeaders(incoming: Headers) {
 	return names;
 }
 
-function responseHeaders(incoming: Headers, local: Headers) {
+function responseCookies(raw: string, allowed: Set<string>) {
+	const [pair = "", ...attributes] = raw.split(";");
+	const separator = pair.indexOf("=");
+	if (separator <= 0 || !allowed.has(pair.slice(0, separator).trim())) return null;
+	let secure = false;
+	const kept = attributes
+		.map((attribute) => attribute.trim())
+		.filter((attribute) => {
+			if (!attribute) return false;
+			const name = attribute.split("=")[0]?.trim().toLowerCase();
+			if (name === "secure") secure = true;
+			return name !== "domain";
+		});
+	if (!secure) kept.push("Secure");
+	return [pair.trim(), ...kept].join("; ");
+}
+
+function responseHeaders(incoming: Headers, local: Headers, allowedCookies?: Set<string>) {
 	const result = new Headers(local);
 	const connection = connectionFields(incoming);
 	for (const [field, value] of incoming) {
@@ -101,7 +136,8 @@ function responseHeaders(incoming: Headers, local: Headers) {
 			TRANSPORT_HEADERS.has(name) ||
 			connection.has(name) ||
 			BLOCKED_RESPONSE_HEADERS.has(name) ||
-			name.startsWith("access-control-")
+			name.startsWith("access-control-") ||
+			(allowedCookies && (name === "set-cookie" || name === "set-cookie2"))
 		)
 			continue;
 		if (name !== "vary") {
@@ -111,6 +147,12 @@ function responseHeaders(incoming: Headers, local: Headers) {
 		const names = headerList(value);
 		if (names.includes("*")) result.set(name, "*");
 		else if (value) result.set(name, names.includes("origin") ? value : `${value}, Origin`);
+	}
+	if (allowedCookies && !connection.has("set-cookie")) {
+		for (const raw of incoming.getSetCookie()) {
+			const cookie = responseCookies(raw, allowedCookies);
+			if (cookie) result.append("Set-Cookie", cookie);
+		}
 	}
 	return result;
 }
@@ -205,10 +247,12 @@ function upstreamResponse(
 	headers: Headers,
 	method: string,
 	hasValidAdminKey: boolean,
+	credentialed: boolean,
+	allowedCookies?: Set<string>,
 ) {
-	const result = responseHeaders(upstream.headers, headers);
-	if (hasValidAdminKey) {
-		// Shared caches must never serve an authenticated response without checking the key.
+	const result = responseHeaders(upstream.headers, headers, allowedCookies);
+	if (hasValidAdminKey || credentialed) {
+		// Shared caches must never serve an authenticated or credentialed response.
 		result.set("Cache-Control", "no-store");
 		result.set("CDN-Cache-Control", "no-store");
 		result.set("Cloudflare-CDN-Cache-Control", "no-store");
@@ -255,6 +299,10 @@ async function handleRequest(
 		return error(500, "INVALID_CONFIG", "The proxy configuration is invalid.");
 	}
 
+	if (config.credentialed && headers.has("Access-Control-Allow-Origin"))
+		headers.set("Access-Control-Allow-Credentials", "true");
+	const allowedCookies = config.credentialed ? new Set(config.cookies) : undefined;
+
 	const adminKey = env.PROXYFLARE_KEY;
 	const keyEnabled = typeof adminKey === "string" && adminKey.trim().length > 0;
 	const suppliedKey = incoming.get(KEY_HEADER);
@@ -268,7 +316,7 @@ async function handleRequest(
 	if ((suppliedKey !== null && !hasValidAdminKey) || (isAdminPreflight && !keyEnabled))
 		return error(403, "INVALID_KEY", "Invalid proxy key.");
 
-	const bypassAllowlist = hasValidAdminKey || isAdminPreflight;
+	const bypassAllowlist = !config.credentialed && (hasValidAdminKey || isAdminPreflight);
 	if (origin && bypassAllowlist) headers.set("Access-Control-Allow-Origin", origin);
 	if (!bypassAllowlist && !headers.has("Access-Control-Allow-Origin"))
 		return error(403, "ORIGIN_NOT_ALLOWED", "The requesting origin is not allowed.");
@@ -284,6 +332,12 @@ async function handleRequest(
 		return error(400, "INVALID_PROTOCOL", "Only HTTP and HTTPS are supported.");
 	if (target.username || target.password)
 		return error(400, "INVALID_TARGET", "Remove credentials from the target URL.");
+	if (config.credentialed) {
+		if (target.protocol !== "https:")
+			return error(400, "INVALID_PROTOCOL", "Credentialed requests require HTTPS.");
+		if (target.port !== "")
+			return error(400, "INVALID_TARGET", "Credentialed requests require the default HTTPS port.");
+	}
 	if (!bypassAllowlist && !config.hosts.includes(target.hostname))
 		return error(403, "TARGET_NOT_ALLOWED", "The requested destination is not allowed.");
 
@@ -296,6 +350,7 @@ async function handleRequest(
 		if (requestedHeaders.length)
 			headers.set("Access-Control-Allow-Headers", requestedHeaders.join(", "));
 		headers.set("Access-Control-Max-Age", String(PREFLIGHT_MAX_AGE));
+		if (config.credentialed) headers.set("Cache-Control", "no-store");
 		return new Response(null, { status: 204, headers });
 	}
 
@@ -306,16 +361,21 @@ async function handleRequest(
 	if (request.body && (method === "GET" || method === "HEAD"))
 		return error(400, "INVALID_BODY", "This method does not accept a body.");
 
-	const outgoingHeaders = requestHeaders(incoming);
+	const outgoingHeaders = requestHeaders(incoming, allowedCookies);
 	let responseCache: Cache | undefined;
 	let key: Request | undefined;
-	if (method === "GET" && !hasValidAdminKey && cacheableRequest(incoming, target)) {
+	if (
+		method === "GET" &&
+		!hasValidAdminKey &&
+		!config.credentialed &&
+		cacheableRequest(incoming, target)
+	) {
 		try {
 			responseCache = caches.default;
 			key = await cacheKey(request, target, outgoingHeaders);
 			const cached = await responseCache.match(key);
 			headers.set(CACHE_HEADER, cached ? "HIT" : "MISS");
-			if (cached) return upstreamResponse(cached, headers, method, false);
+			if (cached) return upstreamResponse(cached, headers, method, false, false);
 		} catch {
 			headers.set(CACHE_HEADER, "BYPASS");
 			key = undefined;
@@ -348,7 +408,14 @@ async function handleRequest(
 				// A cache failure must not change the proxied response.
 			}
 		}
-		return upstreamResponse(upstream, headers, method, hasValidAdminKey);
+		return upstreamResponse(
+			upstream,
+			headers,
+			method,
+			hasValidAdminKey,
+			config.credentialed,
+			allowedCookies,
+		);
 	} catch {
 		if (request.signal.aborted)
 			return error(400, "REQUEST_ABORTED", "The client canceled the request.");
